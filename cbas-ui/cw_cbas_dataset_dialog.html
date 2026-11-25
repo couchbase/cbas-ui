@@ -102,13 +102,14 @@ licenses/APL2.txt.
         </div>
 
         <div class="formrow">
-          <label>File Format</label>
+          <label>Format</label>
           <select ng-disabled="!options.is_new" ng-model="options.external_dataset.format">
             <option>json</option>
             <option>csv</option>
             <option>tsv</option>
             <option>parquet</option>
             <option>avro</option>
+            <option ng-if="supportsDeltaFormat(options.link_details.type)">delta</option>
           </select>
         </div>
 
@@ -161,6 +162,41 @@ licenses/APL2.txt.
         </div>
 
         <div class="formrow" ng-if="options.external_dataset.format == 'avro'">
+          <label style="display: inline-block">Timezone</label>
+          <span class="fa-stack icon-info"
+                uib-tooltip='If provided, displays UTC-adjusted datetime fields in this timezone. Use a timezone ID like America/New_York or an offset like GMT+05:30.'>
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <input ng-model="options.external_dataset.timezone" type="text" autocorrect="off"
+                 spellcheck="false" autocapitalize="off">
+        </div>
+
+        <div class="formrow"
+             ng-if="options.external_dataset.format == 'delta'"
+             ng-click="options.toggle_decimal_to_double()">
+          <input ng-model="options.external_dataset.decimal_to_double" type="checkbox"
+                 name="decimal_to_double">
+          <label for="decimal_to_double">Decimal to Double</label>
+        </div>
+
+        <div class="formrow"
+             ng-if="options.external_dataset.format == 'delta'"
+             ng-click="options.toggle_timestamp_to_long()">
+          <input ng-model="options.external_dataset.timestamp_to_long" type="checkbox"
+                 name="timestamp_to_long">
+          <label for="timestamp_to_long">Timestamp to Long</label>
+        </div>
+
+        <div class="formrow"
+             ng-if="options.external_dataset.format == 'delta'"
+             ng-click="options.toggle_date_to_int()">
+          <input ng-model="options.external_dataset.date_to_int" type="checkbox"
+                 name="date_to_int">
+          <label for="date_to_int">Date to Int</label>
+        </div>
+
+        <div class="formrow" ng-if="options.external_dataset.format == 'delta'">
           <label style="display: inline-block">Timezone</label>
           <span class="fa-stack icon-info"
                 uib-tooltip='If provided, displays UTC-adjusted datetime fields in this timezone. Use a timezone ID like America/New_York or an offset like GMT+05:30.'>
@@ -234,7 +270,7 @@ licenses/APL2.txt.
                  spellcheck="false" autocapitalize="off" ng-disabled="!options.is_new" required>
         </div>
 
-        <div class="formrow">
+        <div class="formrow" ng-if="!isDeltaFormat(options.external_dataset.format)">
           <label style="display: inline-block">Include</label>
           <span class="fa-stack icon-info"
                 uib-tooltip='Example, "*.csv" or ["*.csv", "*.tsv"]. Double quotes (") and brackets ([ ]) need to be included.'>
@@ -245,7 +281,7 @@ licenses/APL2.txt.
                  spellcheck="false" autocapitalize="off" ng-disabled="!options.is_new || options.external_dataset.exclude">
         </div>
 
-        <div class="formrow">
+        <div class="formrow" ng-if="!isDeltaFormat(options.external_dataset.format)">
           <label style="display: inline-block">Exclude</label>
           <span class="fa-stack icon-info"
                 uib-tooltip='Example, "*.csv" or ["*.csv", "*.tsv"]. Double quotes (") and brackets ([ ]) need to be included.'>

@@ -609,8 +609,8 @@ licenses/APL2.txt.
                         <span ng-if="!qc.isIcebergTable(shadow)">Container: {{shadow.container}}.{{shadow.bucketName}}</span>
                         <span ng-show="shadow.definition">|</span> {{shadow.definition}}
                       </p>
-                      <p ng-show="shadow.external && shadow.format" class="margin-bottom-half">
-                        Format: {{shadow.format}}
+                      <p ng-show="shadow.external && qc.externalFormat(shadow)" class="margin-bottom-half">
+                        Format: {{qc.externalFormat(shadow)}}
                       </p>
                       <span ng-if="link.LinkType != 'EXTERNAL' && !shadow.external && !shadow.indexes.length">no indexes</span>
                       <p class="margin-bottom-half" ng-show="link.LinkType != 'EXTERNAL' && !shadow.external && shadow.indexes.length > 0">
@@ -756,8 +756,8 @@ licenses/APL2.txt.
                         <span ng-if="!qc.isIcebergTable(shadow)">Container: {{shadow.container}}.{{shadow.bucketName}}</span>
                         <span ng-show="shadow.definition">|</span> {{shadow.definition}}
                       </p>
-                      <p ng-show="shadow.external && shadow.format" class="margin-bottom-half">
-                        Format: {{shadow.format}}
+                      <p ng-show="shadow.external && qc.externalFormat(shadow)" class="margin-bottom-half">
+                        Format: {{qc.externalFormat(shadow)}}
                       </p>
                       <span ng-if="link.LinkType != 'EXTERNAL' && !shadow.external && !shadow.indexes.length">no indexes</span>
                       <p class="margin-bottom-half" ng-show="link.LinkType != 'EXTERNAL' && !shadow.external && shadow.indexes.length > 0">
@@ -805,8 +805,8 @@ licenses/APL2.txt.
                       <span ng-if="!qc.isIcebergTable(shadow)">Container: {{shadow.container}}.{{shadow.bucketName}}</span>
                       <span ng-show="shadow.definition">|</span> {{shadow.definition}}
                     </p>
-                    <p ng-show="shadow.external && shadow.format" class="margin-bottom-half">
-                      Format: {{shadow.format}}
+                    <p ng-show="shadow.external && qc.externalFormat(shadow)" class="margin-bottom-half">
+                      Format: {{qc.externalFormat(shadow)}}
                     </p>
                     <span ng-if="link.LinkType != 'EXTERNAL' && !shadow.external && !shadow.indexes.length">no indexes</span>
                     <p class="margin-bottom-0" ng-show="link.LinkType != 'EXTERNAL' && !shadow.external && link.extLinkType != 'KAFKA' && shadow.indexes.length > 0">

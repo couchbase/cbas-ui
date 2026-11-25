@@ -354,6 +354,17 @@ ORDER BY
     return shadow['table-format'] === 'iceberg';
   };
 
+  // delta is a table format, not a file format: it is declared in the WITH clause as
+  // "table-format", and the engine rejects any "format" other than parquet alongside it
+  cwConstantsService.isDeltaFormat = function (format) {
+    return format === 'delta';
+  };
+
+  // delta is unsupported on azure blob storage, the engine rejects it at DDL time
+  cwConstantsService.supportsDeltaFormat = function (linkType) {
+    return cwConstantsService.isExternalCollection(linkType) && linkType !== 'azureblob';
+  };
+
   cwConstantsService.requireTypeDefinition = function (format) {
     return ['csv', 'tsv'].includes(format);
   };

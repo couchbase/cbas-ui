@@ -125,6 +125,10 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     qc.getDatasetsInScope = getDatasetsInScope;
     qc.isGlobalLinks = isGlobalLinks;
     qc.isIcebergTable = cwConstantsService.isIcebergTable;
+    // table formats (delta, iceberg) are stored as 'table-format', file formats as 'format'
+    qc.externalFormat = function (shadow) {
+      return shadow.format || shadow['table-format'];
+    };
 
     // some functions for handling query history, going backward and forward
 
@@ -2338,6 +2342,14 @@ function createNewCollection(database, dataverse) {
       dataset_options.external_dataset.date_to_int = !dataset_options.external_dataset.date_to_int;
     }
 
+    dataset_options.toggle_timestamp_to_long = function() {
+      dataset_options.external_dataset.timestamp_to_long = !dataset_options.external_dataset.timestamp_to_long;
+    }
+
+    dataset_options.toggle_date_to_int = function() {
+      dataset_options.external_dataset.date_to_int = !dataset_options.external_dataset.date_to_int;
+    }
+
     // called when MapDialog first comes up, want latest list of buckets
     dataset_options.update_buckets = function() {
       qwCollectionsService.refreshBuckets().then(function success(metadata) {
@@ -2568,6 +2580,8 @@ function createNewCollection(database, dataverse) {
       datasetDialogScope.options = dataset_options;
       datasetDialogScope.isExternalCollection = cwConstantsService.isExternalCollection;
       datasetDialogScope.requireTypeDefinition = cwConstantsService.requireTypeDefinition;
+      datasetDialogScope.isDeltaFormat = cwConstantsService.isDeltaFormat;
+      datasetDialogScope.supportsDeltaFormat = cwConstantsService.supportsDeltaFormat;
 
       // bring up the dialog
       $uibModal.open({
@@ -2605,39 +2619,53 @@ function createNewCollection(database, dataverse) {
           if (isExternalLink) {
             if (dataset_options.external_dataset.path)
               queryText += ' USING "' + dataset_options.external_dataset.path + '"';
-            queryText += ' WITH {"format": "' + dataset_options.external_dataset.format + '"';
-            if (cwConstantsService.requireTypeDefinition(dataset_options.external_dataset.format)) {
-              queryText += ', "header": ' + dataset_options.external_dataset.header;
-              if (dataset_options.external_dataset.radio_null_value == 'empty_string') {
-                queryText += ', "null": ""';
-              } else {
-                queryText += ', "null": "' + dataset_options.external_dataset.null_value + '"';
-              }
-            }
-
-            // parquet related properties
-            if (dataset_options.external_dataset.format == 'parquet') {
-              queryText += ', "decimal-to-double": ' + dataset_options.external_dataset.decimal_to_double;
-              queryText += ', "parse-json-string": ' + dataset_options.external_dataset.parse_json_string;
-              queryText += ', "timezone": "' + dataset_options.external_dataset.timezone + '"';
-            }
-
-            // avro related properties
-            if (dataset_options.external_dataset.format == 'avro') {
+            // delta is a table format, so it is declared as "table-format" and never as "format";
+            // the engine rejects any "format" other than parquet alongside it
+            if (cwConstantsService.isDeltaFormat(dataset_options.external_dataset.format)) {
+              queryText += ' WITH {"table-format": "' + dataset_options.external_dataset.format + '"';
               queryText += ', "decimal-to-double": ' + dataset_options.external_dataset.decimal_to_double;
               queryText += ', "timestamp-to-long": ' + dataset_options.external_dataset.timestamp_to_long;
-              queryText += ', "time-to-long": ' + dataset_options.external_dataset.time_to_long;
               queryText += ', "date-to-int": ' + dataset_options.external_dataset.date_to_int;
-              queryText += ', "timezone": "' + dataset_options.external_dataset.timezone + '"';
+              // an empty timezone is rejected, so it is only sent when the user supplied one.
+              // include/exclude are omitted, delta enumerates its files from the delta log
+              if (dataset_options.external_dataset.timezone)
+                queryText += ', "timezone": "' + dataset_options.external_dataset.timezone + '"';
+              queryText += " }";
+            } else {
+              queryText += ' WITH {"format": "' + dataset_options.external_dataset.format + '"';
+              if (cwConstantsService.requireTypeDefinition(dataset_options.external_dataset.format)) {
+                queryText += ', "header": ' + dataset_options.external_dataset.header;
+                if (dataset_options.external_dataset.radio_null_value == 'empty_string') {
+                  queryText += ', "null": ""';
+                } else {
+                  queryText += ', "null": "' + dataset_options.external_dataset.null_value + '"';
+                }
+              }
+
+              // parquet related properties
+              if (dataset_options.external_dataset.format == 'parquet') {
+                queryText += ', "decimal-to-double": ' + dataset_options.external_dataset.decimal_to_double;
+                queryText += ', "parse-json-string": ' + dataset_options.external_dataset.parse_json_string;
+                queryText += ', "timezone": "' + dataset_options.external_dataset.timezone + '"';
+              }
+
+              // avro related properties
+              if (dataset_options.external_dataset.format == 'avro') {
+                queryText += ', "decimal-to-double": ' + dataset_options.external_dataset.decimal_to_double;
+                queryText += ', "timestamp-to-long": ' + dataset_options.external_dataset.timestamp_to_long;
+                queryText += ', "time-to-long": ' + dataset_options.external_dataset.time_to_long;
+                queryText += ', "date-to-int": ' + dataset_options.external_dataset.date_to_int;
+                queryText += ', "timezone": "' + dataset_options.external_dataset.timezone + '"';
+              }
+
+              if (dataset_options.external_dataset.include)
+                queryText += ', "include": ' + dataset_options.external_dataset.include;
+
+              if (dataset_options.external_dataset.exclude)
+                queryText += ', "exclude": ' + dataset_options.external_dataset.exclude;
+
+              queryText += " }";
             }
-
-            if (dataset_options.external_dataset.include)
-              queryText += ', "include": ' + dataset_options.external_dataset.include;
-
-            if (dataset_options.external_dataset.exclude)
-              queryText += ', "exclude": ' + dataset_options.external_dataset.exclude;
-
-            queryText += " }";
           }
 
           if (dataset_options.link_details.type === "kafka") {
