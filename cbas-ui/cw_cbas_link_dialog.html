@@ -930,6 +930,13 @@ licenses/APL2.txt.
 
       <!-- Options for HTTP Links -->
       <div ng-if="options.link_type == 'http'">
+        <div class="formrow">
+          <label>Endpoint</label>
+          <input
+            id="http_endpoint"
+            ng-model="options.http_link.endpoint"
+            type="text">
+        </div>
         <label>Authentication Method</label>
         <div class="formrow">
           <select id="http_auth_type" ng-model="options.http_link.auth_type" required>
@@ -1016,6 +1023,52 @@ licenses/APL2.txt.
               spellcheck="false"
               autocapitalize="off">
           </div>
+        </div>
+        <div class="formrow">
+          <label class="inline">Headers</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="Optional. One per line, as Name: value. Sent on every call of the external functions on this link. An Authorization header cannot be set here; use the authentication method."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <div id="http_hidden_headers" class="text-small margin-bottom-half" ng-if="options.http_link.has_hidden_headers">
+            This link has headers, which are never shown. Saving replaces them with the ones below, so enter them again to keep them.
+          </div>
+          <textarea
+             id="http_headers"
+             name="http_headers"
+             rows="3"
+             class="monospaced"
+             autocorrect="off"
+             spellcheck="false"
+             ng-model="options.http_link.headers"
+             ng-pattern="/^(([ \t]*|[^:\n]+:.*)(\n|$))*$/"
+             placeholder="X-Api-Key: ...">
+          </textarea>
+          <div class="error error-form" ng-show="linkForm.http_headers.$error.pattern">
+            Enter one header per line, as Name: value.
+          </div>
+        </div>
+        <div class="formrow">
+          <label class="inline">Endpoint Certificate(s)</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="Optional. One or more PEM-encoded CA certificates. The external functions on this link then trust only these for the endpoint, not the default ones, and the endpoint must use https."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <textarea
+             id="http_certificate"
+             rows="3"
+             class="monospaced certificate-props"
+             autocorrect="off"
+             spellcheck="false"
+             ng-model="options.http_link.certificate"
+             placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----">
+          </textarea>
         </div>
       </div>
     </div>

@@ -59,6 +59,7 @@ export const PRIVILEGES = {
   COPY_FROM: "COPY FROM",
   CREATE_COLLECTION: "CREATE COLLECTION",
   CREATE_CATALOG: "CREATE CATALOG",
+  CREATE_FUNCTION: "CREATE FUNCTION",
   DESCRIBE: "DESCRIBE",
   USAGE: "USAGE"
 };
@@ -116,7 +117,8 @@ export const OBJECT_TYPES = [
     label: "Link",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP, PRIVILEGES.ALTER],
     object: [PRIVILEGES.CONNECT, PRIVILEGES.DISCONNECT, PRIVILEGES.COPY_TO, PRIVILEGES.COPY_FROM,
-             PRIVILEGES.CREATE_COLLECTION, PRIVILEGES.CREATE_CATALOG, PRIVILEGES.DESCRIBE],
+             PRIVILEGES.CREATE_COLLECTION, PRIVILEGES.CREATE_CATALOG, PRIVILEGES.CREATE_FUNCTION,
+             PRIVILEGES.DESCRIBE],
     ddlTargets: ["ANY"],
     objectTargets: ["ANY", "NAME"]
   },
@@ -475,13 +477,14 @@ function granteeList(grantees) {
   return grantees.map(formatGrantee).join(", ");
 }
 
-// CREATE COLLECTION and CREATE CATALOG are read as one privilege only when a
-// comma or an ON follows them; with neither, CREATE COLLECTION is the CREATE
-// privilege over collections, which is a different grant that happens to parse.
-// Both are object privileges, so they always carry an ON - but silently
+// CREATE COLLECTION, CREATE CATALOG and CREATE FUNCTION are read as one privilege
+// only when a comma or an ON follows them; with neither, CREATE COLLECTION is the
+// CREATE privilege over collections, which is a different grant that happens to
+// parse. All are object privileges, so they always carry an ON - but silently
 // building the wrong grant is the one failure mode here with no error to read,
 // so the invariant is asserted rather than assumed.
-var TWO_WORD_PRIVILEGES = [PRIVILEGES.CREATE_COLLECTION, PRIVILEGES.CREATE_CATALOG];
+var TWO_WORD_PRIVILEGES = [PRIVILEGES.CREATE_COLLECTION, PRIVILEGES.CREATE_CATALOG,
+                           PRIVILEGES.CREATE_FUNCTION];
 
 function privilegeList(privileges, isDdl) {
   if (isDdl) {

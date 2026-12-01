@@ -3430,8 +3430,19 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return formData;
   }
 
+  // An edit replaces the whole link, so a field left out here is removed.
   function setHttpLinkApiParams(scope) {
     var formData = { type: scope.link_type };
+    var headers = parseHttpHeaders(scope.http_link.headers);
+    if (scope.http_link.endpoint) {
+      formData.endpoint = scope.http_link.endpoint;
+    }
+    if (headers) {
+      formData.headers = JSON.stringify(headers);
+    }
+    if (scope.http_link.certificate) {
+      formData.certificate = scope.http_link.certificate;
+    }
     if (scope.http_link.auth_type === "basic") {
       formData.username = scope.http_link.username;
       formData.password = scope.http_link.password;
@@ -3446,6 +3457,19 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       }
     }
     return formData;
+  }
+
+  // One "Name: value" per line, as the dialog's pattern admits; null if none.
+  function parseHttpHeaders(text) {
+    var headers = null;
+    (text || "").split("\n").forEach(function (line) {
+      var colon = line.indexOf(":");
+      if (colon > 0) {
+        headers = headers || {};
+        headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+      }
+    });
+    return headers;
   }
 
   function convertAPIdataToDialogScope(apiData, scope) {
@@ -3643,10 +3667,15 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     } else {
       scope.http_link.auth_type = "anonymous";
     }
+    scope.http_link.endpoint = apiData.endpoint || "";
+    scope.http_link.certificate = apiData.certificate || "";
     // Sensitive fields are not returned by the API
     scope.http_link.password = "";
     scope.http_link.bearer_token = "";
     scope.http_link.oauth_client_secret = "";
+    // headers come back redacted whole, names too, so they have to be typed again
+    scope.http_link.headers = "";
+    scope.http_link.has_hidden_headers = !!apiData.headers;
   }
 
   //

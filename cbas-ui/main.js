@@ -73,6 +73,17 @@ angular
       index: 1
     });
 
+    // The service options of external functions, in the Settings section.
+    // That nav marks no tab to follow, and 'buckets' is the registry's word
+    // for appending.
+    mnPluggableUiRegistryProvider.registerConfig({
+      name: 'External Functions',
+      state: 'app.admin.settings.externalFunctions',
+      plugIn: 'settingsTab',
+      after: 'buckets',
+      ngShow: "rbac.cluster.analytics.manage"
+    });
+
     mnPermissionsProvider.setBucketSpecific(function (name) {
       return [
         "cluster.collection[" + name + ":.:.].analytics!select", "cluster.analytics!manage"
@@ -104,6 +115,12 @@ class CbasUI {
             // two orders cannot disagree.
             data: {permissions: "cluster.analytics.access || cluster.analytics.manage"},
             lazyLoad: mnLazyload(() => import('./cbas_rbac.js'), 'cwCbasRbac')
+          }, {
+            name: "app.admin.settings.externalFunctions.**",
+            url: "/externalFunctions",
+            // stated here too, so the check does not depend on hook order
+            data: {permissions: "cluster.analytics.manage"},
+            lazyLoad: mnLazyload(() => import('./cbas_settings.js'), 'cwCbasSettings')
           }]
         })
       ],

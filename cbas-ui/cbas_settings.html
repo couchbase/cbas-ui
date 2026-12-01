@@ -1,0 +1,56 @@
+<!--
+Copyright 2026-Present Couchbase, Inc.
+
+Use of this software is governed by the Business Source License included in
+the file licenses/BSL-Couchbase.txt.  As of the Change Date specified in that
+file, in accordance with the Business Source License, use of this software will
+be governed by the Apache License, Version 2.0, included in the file
+licenses/APL2.txt.
+-->
+
+<form class="forms" name="functionsForm" ng-submit="functionsCtl.save()">
+  <h4 class="margin-bottom-half">External Functions</h4>
+  <p class="text-small grayblack-3 margin-bottom-1">
+    How external HTTP functions may send their requests.
+  </p>
+
+  <div class="error error-form margin-bottom-1" ng-if="functionsCtl.error">
+    {{functionsCtl.error}}
+  </div>
+
+  <div class="alert alert-warning margin-bottom-1" ng-if="functionsCtl.isDisabled()">
+    External HTTP functions are switched off. Creating one, and running a query that calls one, fails with
+    "External HTTP functions are disabled". To allow them, select Enable external HTTP functions and save.
+  </div>
+
+  <div ng-if="functionsCtl.values">
+    <div class="formrow" ng-repeat="setting in functionsCtl.settings" ng-switch="setting.type">
+      <span ng-if="setting.type != 'checkbox'">
+        <label class="inline" for="{{setting.name}}">{{setting.label}}</label>
+        <span class="fa-stack icon-info" uib-tooltip="{{setting.help}}" tooltip-placement="auto right">
+          <span class="icon fa-circle-thin fa-stack-2x"></span>
+          <span class="icon fa-info fa-stack-1x"></span>
+        </span>
+      </span>
+      <textarea ng-switch-when="hosts" id="{{setting.name}}" rows="5" class="monospaced"
+                autocorrect="off" spellcheck="false"
+                ng-model="functionsCtl.values[setting.name]"></textarea>
+      <input ng-switch-when="size" id="{{setting.name}}" type="text" required
+             autocorrect="off" spellcheck="false" autocapitalize="off"
+             ng-model="functionsCtl.values[setting.name]">
+      <input ng-switch-when="number" id="{{setting.name}}" type="number" min="0" required
+             ng-model="functionsCtl.values[setting.name]">
+      <span ng-switch-when="checkbox">
+        <input id="{{setting.name}}" type="checkbox" ng-model="functionsCtl.values[setting.name]">
+        <label for="{{setting.name}}">{{setting.label}}</label>
+        <span class="fa-stack icon-info" uib-tooltip="{{setting.help}}" tooltip-placement="auto right">
+          <span class="icon fa-circle-thin fa-stack-2x"></span>
+          <span class="icon fa-info fa-stack-1x"></span>
+        </span>
+      </span>
+    </div>
+
+    <button type="submit" class="margin-bottom-1"
+            ng-disabled="functionsForm.$invalid || !functionsCtl.hasChanges()">Save</button>
+  </div>
+</form>

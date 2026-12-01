@@ -1622,6 +1622,10 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
           schema_registry_api_secret: ""
         },
         http_link: {
+          endpoint: "",
+          headers: "",
+          has_hidden_headers: false,
+          certificate: "",
           auth_type: "anonymous",
           username: "",
           password: "",
