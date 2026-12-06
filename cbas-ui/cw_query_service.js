@@ -214,6 +214,15 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.furthestBehind = null;
   cwQueryService.furthestBehindChoices = [0, 5, 10, 25];
   cwQueryService.setFurthestBehind = setFurthestBehind;
+  // what the workbench knows about the ingestion status request itself (MB-75896)
+  cwQueryService.ingestionStatus = {
+    failures: 0,        // consecutive failed polls
+    error: null,        // shown once FAILURES_BEFORE_ERROR polls in a row have failed
+    forbidden: false,   // 403: the user may not see ingestion status
+    stale: false,       // what is shown is older than the last poll
+    asOf: null,         // ms since the epoch: when the figures shown were current
+    empty: false        // the server reported no ingestion this user may see
+  };
   cwQueryService.indexes = [];
   cwQueryService.dataverses = [];
   cwQueryService.databases = [];
@@ -2387,9 +2396,17 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   var FULL_STATUS_INTERVAL = 30000;
   var lastFullStatus = 0;
   var lastStatusView = null;
+  var FAILURES_BEFORE_ERROR = 3;
+  // after a 403, ask again only this often, in case the user's privileges change
+  var FORBIDDEN_RETRY_INTERVAL = 60000;
+  var lastStatusAttempt = 0;
 
   function getAnalyticsShadowingStats(force, view) {
     if (!validateCbasService.canAccessStats() || (cwQueryService.fetchingStats && !force)) {
+      return;
+    }
+    if (cwQueryService.ingestionStatus.forbidden && !force &&
+        Date.now() - lastStatusAttempt < FORBIDDEN_RETRY_INTERVAL) {
       return;
     }
     view = view || chooseStatusView(force);
@@ -2397,14 +2414,87 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       return;
     }
     cwQueryService.fetchingStats = true;
+    lastStatusAttempt = Date.now();
     var stats = getAnalyticsStats(view.params);
     if (stats) stats.then(function (resp) {
-      applyStatusView(view, resp.data);
+      var status = readIngestionStatus(resp.data);
+      statusSucceeded(view, status);
+      applyStatusView(view, status.json);
     }, function (resp) {
-      // ignore stats failure, will be retried
+      statusFailed(readIngestionStatusError(resp));
     }).finally(function () {
       cwQueryService.fetchingStats = false;
     });
+  }
+
+  // The one place that knows the shape of a successful response beyond its links: MB-75895's
+  // stale marker and asOf time, which may come on the response or on each link. asOf is read as
+  // ms since the epoch, or as anything Date.parse accepts.
+  function readIngestionStatus(json) {
+    json = (json && typeof json === "object") ? json : {};
+    var links = Array.isArray(json.links) ? json.links : [];
+    var stale = json.stale === true;
+    var asOf = toEpochMillis(json.asOf);
+    links.forEach(function (link) {
+      stale = stale || link.stale === true;
+      var linkAsOf = toEpochMillis(link.asOf);
+      if (linkAsOf !== null && (asOf === null || linkAsOf < asOf)) {
+        asOf = linkAsOf;   // the oldest figures on screen are the ones to date
+      }
+    });
+    return {json: json, links: links, stale: stale, asOf: asOf};
+  }
+
+  // And the one place that knows the shape of a failure: the HTTP status, and the standard
+  // errors[].code/msg body when the server sends one.
+  function readIngestionStatusError(resp) {
+    resp = resp || {};
+    var error = {status: typeof resp.status === "number" ? resp.status : -1, message: null};
+    var data = resp.data;
+    if (data && Array.isArray(data.errors) && data.errors.length && data.errors[0].msg) {
+      error.message = String(data.errors[0].msg);
+    }
+    return error;
+  }
+
+  function toEpochMillis(value) {
+    if (typeof value === "number" && isFinite(value) && value > 0) {
+      return value;
+    }
+    if (typeof value === "string" && value.length) {
+      var millis = Date.parse(value);
+      return isNaN(millis) ? null : millis;
+    }
+    return null;
+  }
+
+  function statusSucceeded(view, status) {
+    var state = cwQueryService.ingestionStatus;
+    state.failures = 0;
+    state.error = null;
+    state.forbidden = false;
+    state.stale = status.stale;
+    state.asOf = status.asOf !== null ? status.asOf : Date.now();
+    // only an unfiltered answer can say there is nothing at all; under MB-75575 that is also what a
+    // user who may see no link gets, so it is a state of its own and not a failure
+    if (_.isEmpty(view.params)) {
+      state.empty = status.links.length === 0;
+    }
+  }
+
+  function statusFailed(error) {
+    var state = cwQueryService.ingestionStatus;
+    state.failures++;
+    state.forbidden = error.status === 403;
+    // what is on screen is now older than the poll that just failed; asOf still dates it
+    state.stale = true;
+    if (state.forbidden) {
+      state.error = "No permission to view ingestion status";
+    } else if (state.failures >= FAILURES_BEFORE_ERROR) {
+      state.error = "Ingestion status unavailable (" +
+        (error.status > 0 ? "HTTP " + error.status : "no response") + ")" +
+        (error.message ? ": " + error.message : "") + ", retrying";
+    }
   }
 
   function furthestBehindCount() {
@@ -2470,7 +2560,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   function inStatusView(view, shadow, collectionsStats) {
     if (view.worst) {
       // worst=N leaves out every collection that is not among the N, which says nothing about them
-      return collectionsStats.hasOwnProperty(shadow.datasetFullyQualifiedName);
+      return shadowStats(collectionsStats, shadow) !== undefined;
     }
     return !view.filter || statusFilters.every(function (filter) {
       return !view.filter.hasOwnProperty(filter[0]) || shadow[filter[1]] === view.filter[filter[0]];
@@ -2501,10 +2591,14 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     cwQueryService.furthestBehind = Object.keys(collectionsStats)
       .filter(function (key) { return collectionsStats[key].freshnessLag > 0; })
       .map(function (key) {
-        var shadow = shadowsByName[key];
+        var stats = collectionsStats[key];
+        var name = stats.scope + "." + stats.collection;
+        // a server older than MB-75897 does not say which database; the catalogue does
+        var shadow = stats.database ? null : shadowsByName[name];
+        var database = stats.database || (shadow && shadow.DatabaseName);
         return {
-          key: key,
-          name: shadow && shadow.DatabaseName ? shadow.DatabaseName + "." + key : key,
+          key: database ? database + "." + name : name,
+          name: database ? database + "." + name : name,
           link: collectionsStats[key].link,
           freshnessLag: collectionsStats[key].freshnessLag,
           freshness: freshnessForHumans(collectionsStats[key].freshnessLag)
@@ -2553,7 +2647,36 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       }
   }
 
+  // Collections are keyed by database as well once the server reports it (MB-75897), since the same
+  // scope name can exist in two databases; a server that does not report it is matched without.
+  function statsKey(database, scope, collection) {
+    return (database ? database + "\u0000" : "") + scope + "." + collection;
+  }
+
+  function shadowStats(collectionsStats, shadow) {
+    var name = shadow.id;
+    var key = statsKey(shadow.DatabaseName, shadow.DataverseName, name);
+    if (collectionsStats.hasOwnProperty(key)) {
+      return collectionsStats[key];
+    }
+    key = statsKey(null, shadow.DataverseName, name);
+    return collectionsStats.hasOwnProperty(key) ? collectionsStats[key] : undefined;
+  }
+
   function parseState(state, collectionsStats, linkName) {
+    // a state entry with a status and no figures lists collections whose link is not ingesting
+    // from their bucket (MB-75895): they exist, but are disconnected whatever the link says
+    if ('scopes' in state && typeof state.progress !== "number" && state.status) {
+      state['scopes'].forEach(function (scope) {
+        scope.collections.forEach(function (c) {
+          collectionsStats[statsKey(scope.database, scope.name, c.name)] = {
+            link: linkName, database: scope.database, scope: scope.name, collection: c.name,
+            notIngesting: true, freshnessLag: null
+          };
+        });
+      });
+      return;
+    }
     if ('scopes' in state) {
       let scopes = state['scopes'];
       let progress = round(state.progress * 100, 1);
@@ -2567,8 +2690,11 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
         for(let j = 0; j < collections.length; j++) {
           // freshnessLag is per collection, in milliseconds, and absent while unknown (MB-75322)
           let freshnessLag = collections[j].freshnessLag;
-          collectionsStats[scopeName + "." + collections[j].name] = {
+          collectionsStats[statsKey(scopes[i].database, scopeName, collections[j].name)] = {
             "link": linkName,
+            "database": scopes[i].database,
+            "scope": scopeName,
+            "collection": collections[j].name,
             "progress": progress,
             "timeLag": timeLag,
             "itemsRemaining": itemsRemaining,
@@ -2651,26 +2777,24 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     for (var i = 0; i < cwQueryService.shadows.length; i++) {
       var shadow = cwQueryService.shadows[i];
       if (!shadow.external && (!covers || covers(shadow))) {
-        if (shadowingStats.hasOwnProperty(shadow.datasetFullyQualifiedName)) {
-          var collectionStats = shadowingStats[shadow.datasetFullyQualifiedName];
-          if (collectionStats != null) {
-            shadow.progress = collectionStats.progress;
-            shadow.timeLag = collectionStats.timeLag;
-            shadow.freshnessLag = collectionStats.freshnessLag;
-            shadow.freshness = freshnessForHumans(collectionStats.freshnessLag);
-            shadow.itemsRemaining = collectionStats.itemsRemaining;
-            shadow.remaining = shadow.progress === 100 ? 0 : 1;
-            if (shadow.link)
-              shadow.link.remaining = shadow.remaining;
-            continue;
-          }
+        var collectionStats = shadowStats(shadowingStats, shadow);
+        if (collectionStats != null && !collectionStats.notIngesting) {
+          shadow.progress = collectionStats.progress;
+          shadow.timeLag = collectionStats.timeLag;
+          shadow.freshnessLag = collectionStats.freshnessLag;
+          shadow.freshness = freshnessForHumans(collectionStats.freshnessLag);
+          shadow.itemsRemaining = collectionStats.itemsRemaining;
+          shadow.remaining = shadow.progress === 100 ? 0 : 1;
+          if (shadow.link)
+            shadow.link.remaining = shadow.remaining;
+          continue;
         }
         // the server stops reporting a lag while the link is down, so neither is shown
         shadow.freshnessLag = null;
         shadow.freshness = null;
         shadow.itemsRemaining = null;
         shadow.remaining = cwQueryService.datasetDisconnectedState;
-        var globalLinks = cwQueryService.global_links;
+        var globalLinks = collectionStats ? null : cwQueryService.global_links;
         if (globalLinks) {
           for (var j = 0; j < globalLinks.length; j++) {
             var link = globalLinks[j];

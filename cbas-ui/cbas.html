@@ -298,6 +298,19 @@ licenses/APL2.txt.
               <span ng-if="qc.analysisExpanded" class="icon fa-compress" title="contract"></span>
             </div>
           </div>
+    <div ng-if="qc.validated.canAccessStats()" id="cbas_ingestion_status" class="text-smaller margin-bottom-half">
+      <div ng-if="qc.qqs.ingestionStatus.error" class="error cbas-ingestion-status-error">
+        <span class="icon fa-warning"></span> {{qc.qqs.ingestionStatus.error}}
+      </div>
+      <div ng-if="qc.qqs.ingestionStatus.stale && qc.qqs.ingestionStatus.asOf && !qc.qqs.ingestionStatus.forbidden"
+           class="grayblack-3 cbas-ingestion-status-asof">
+        ingestion status as of {{qc.qqs.ingestionStatus.asOf | date:'mediumTime'}}
+      </div>
+      <div ng-if="qc.qqs.ingestionStatus.empty && !qc.qqs.ingestionStatus.error"
+           class="grayblack-3 cbas-ingestion-status-empty">
+        no ingestion status to show
+      </div>
+    </div>
     <div ng-if="qc.validated.canAccessStats()" id="cbas_furthest_behind" class="margin-bottom-1">
       <div class="row margin-bottom-half">
         <h4>Furthest behind:</h4>
@@ -308,7 +321,7 @@ licenses/APL2.txt.
                 ng-options="n as (n ? 'top ' + n : 'off') for n in qc.qqs.furthestBehindChoices">
         </select>
       </div>
-      <div ng-if="qc.qqs.options.furthest_behind > 0 && qc.qqs.furthestBehind"
+      <div ng-if="qc.qqs.options.furthest_behind > 0 && qc.qqs.furthestBehind && !qc.qqs.ingestionStatus.forbidden" ng-style="qc.ingestionStatusStyle()"
            class="text-smaller margin-left-half margin-right-half"
            uib-tooltip-html="qc.freshnessTooltip"
            tooltip-placement="auto top"
@@ -392,7 +405,7 @@ licenses/APL2.txt.
                   + collection
                 </a>
               </div>
-              <div ng-show="qc.getLinkFreshness(link)"
+              <div ng-show="qc.getLinkFreshness(link)" ng-style="qc.ingestionStatusStyle()"
                    class="text-smaller grayblack-3 margin-left-1 margin-right-half"
                    uib-tooltip-html="qc.freshnessTooltip"
                    tooltip-placement="auto top"
@@ -588,7 +601,7 @@ licenses/APL2.txt.
                       </p>
                     </div>
                     <div class="margin-left-3 margin-bottom-half"
-                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness">
+                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
                       <em class="text-smaller">
                         <span
                               tooltip-placement="auto bottom"
@@ -715,7 +728,7 @@ licenses/APL2.txt.
                     + collection
                   </a>
                 </div>
-                <div ng-show="qc.getLinkFreshness(link,dataverse)"
+                <div ng-show="qc.getLinkFreshness(link,dataverse)" ng-style="qc.ingestionStatusStyle()"
                      class="text-smaller grayblack-3 margin-left-1 margin-right-half"
                      uib-tooltip-html="qc.freshnessTooltip"
                      tooltip-placement="auto top"
@@ -774,7 +787,7 @@ licenses/APL2.txt.
                       </p>
                     </div>
                     <div class="margin-left-3 margin-bottom-half"
-                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness">
+                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
                       <em class="text-smaller">
                         <span
                               tooltip-placement="auto bottom"
@@ -858,7 +871,7 @@ licenses/APL2.txt.
                     </p>
                   </div>
                   <div class="margin-left-3 margin-bottom-half"
-                       ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness">
+                       ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
                     <em class="text-smaller">
                       <span
                             tooltip-placement="auto bottom"

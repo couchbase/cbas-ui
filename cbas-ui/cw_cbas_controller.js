@@ -98,6 +98,12 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     qc.getLocalLink = getLocalLink;
     qc.getDatasetsInLink = getDatasetsInLink;
     qc.getLinkFreshness = cwQueryService.getLinkFreshness;
+    // the last figures stay on screen while they are out of date, but greyed out (MB-75896)
+    var dimmedStyle = {opacity: 0.5}, normalStyle = {};
+    qc.ingestionStatusStyle = function () {
+      var status = cwQueryService.ingestionStatus;
+      return status && (status.stale || status.error) ? dimmedStyle : normalStyle;
+    };
     qc.freshnessTooltip = "How long ago the oldest change in KV that analytics has not yet ingested was made. " +
       "It is sampled from KV every <code>dcpFreshnessSampleInterval</code> seconds (5 by default), so it can read " +
       "short by up to that interval, and it is not shown while the link is disconnected.";
