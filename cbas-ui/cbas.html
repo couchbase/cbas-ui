@@ -298,6 +298,29 @@ licenses/APL2.txt.
               <span ng-if="qc.analysisExpanded" class="icon fa-compress" title="contract"></span>
             </div>
           </div>
+    <div ng-if="qc.validated.canAccessStats()" id="cbas_furthest_behind" class="margin-bottom-1">
+      <div class="row margin-bottom-half">
+        <h4>Furthest behind:</h4>
+        <select class="text-fine margin-right-1"
+                title="How many of the collections furthest behind KV to list"
+                ng-model="qc.qqs.options.furthest_behind"
+                ng-change="qc.qqs.setFurthestBehind(qc.qqs.options.furthest_behind)"
+                ng-options="n as (n ? 'top ' + n : 'off') for n in qc.qqs.furthestBehindChoices">
+        </select>
+      </div>
+      <div ng-if="qc.qqs.options.furthest_behind > 0 && qc.qqs.furthestBehind"
+           class="text-smaller margin-left-half margin-right-half"
+           uib-tooltip-html="qc.freshnessTooltip"
+           tooltip-placement="auto top"
+           tooltip-append-to-body="true"
+           tooltip-trigger="mouseenter">
+        <div ng-repeat="row in qc.qqs.furthestBehind" class="row cbas-furthest-behind-row">
+          <span class="ellipsis margin-right-half" title="{{row.name}} (link {{row.link}})">{{row.name}}</span>
+          <span class="nowrap grayblack-3">{{row.freshness}}</span>
+        </div>
+        <div ng-show="!qc.qqs.furthestBehind.length" class="grayblack-3">no collection is behind</div>
+      </div>
+    </div>
     <div ng-if="!qc.isGlobalLinks()" class="row margin-bottom-half">
       <h4>Links:</h4>
       <a ng-show="qc.validated.canAccessLinks()"

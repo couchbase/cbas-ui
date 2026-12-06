@@ -211,6 +211,9 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.linkFreshness = {};
   cwQueryService.getLinkFreshness = getLinkFreshness;
   cwQueryService.applyShadowingStats = applyShadowingStats;
+  cwQueryService.furthestBehind = null;
+  cwQueryService.furthestBehindChoices = [0, 5, 10, 25];
+  cwQueryService.setFurthestBehind = setFurthestBehind;
   cwQueryService.indexes = [];
   cwQueryService.dataverses = [];
   cwQueryService.databases = [];
@@ -284,7 +287,8 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     positional_parameters: [],
     named_parameters: [],
     query_timeout: defaultProxyTimeout,
-    multi_statement: true
+    multi_statement: true,
+    furthest_behind: 5
   };
 
   // clone options so we can have a scratch copy for the dialog box
@@ -296,7 +300,8 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       positional_parameters: cwQueryService.options.positional_parameters.slice(),
       named_parameters: cwQueryService.options.named_parameters.slice(),
       query_timeout: cwQueryService.options.query_timeout,
-      multi_statement: cwQueryService.options.multi_statement
+      multi_statement: cwQueryService.options.multi_statement,
+      furthest_behind: cwQueryService.options.furthest_behind
     };
   };
 
@@ -2375,14 +2380,26 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     getAnalyticsShadowingStats(false);
   }
 
-  function getAnalyticsShadowingStats(force) {
+  // Each poll sends one request, shaped to what the workbench shows (MB-75612). The whole catalogue
+  // is fetched only every FULL_STATUS_INTERVAL, which is what keeps the collapsed tree's disconnected
+  // markers and each link's roll-up current. In between, polls alternate between a filtered request
+  // for the collections the user has opened and worst=N for the furthest-behind list.
+  var FULL_STATUS_INTERVAL = 30000;
+  var lastFullStatus = 0;
+  var lastStatusView = null;
+
+  function getAnalyticsShadowingStats(force, view) {
     if (!validateCbasService.canAccessStats() || (cwQueryService.fetchingStats && !force)) {
       return;
     }
+    view = view || chooseStatusView(force);
+    if (!view) {
+      return;
+    }
     cwQueryService.fetchingStats = true;
-    var stats = getAnalyticsStats();
+    var stats = getAnalyticsStats(view.params);
     if (stats) stats.then(function (resp) {
-      applyShadowingStats(resp.data);
+      applyStatusView(view, resp.data);
     }, function (resp) {
       // ignore stats failure, will be retried
     }).finally(function () {
@@ -2390,10 +2407,120 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     });
   }
 
-  function getAnalyticsStats() {
+  function furthestBehindCount() {
+    var n = cwQueryService.options.furthest_behind;
+    return (typeof n === "number" && n > 0) ? n : 0;
+  }
+
+  function setFurthestBehind(n) {
+    cwQueryService.options.furthest_behind = n;
+    cwQueryService.furthestBehind = null;
+    saveStateToStorage();
+    if (n > 0) {
+      getAnalyticsShadowingStats(true, {kind: "worst", params: {worst: n}, worst: true});
+    }
+  }
+
+  function chooseStatusView(force) {
+    if (force || Date.now() - lastFullStatus >= FULL_STATUS_INTERVAL) {
+      return {kind: "full", params: {}};
+    }
+    var views = [];
+    var opened = openedCollectionsView();
+    if (opened) {
+      views.push(opened);
+    }
+    if (furthestBehindCount() > 0) {
+      views.push({kind: "worst", params: {worst: furthestBehindCount()}, worst: true});
+    }
+    // with both wanted, take turns: the one not sent last
+    var view = views.length > 1 && views[0].kind === lastStatusView ? views[1] : views[0];
+    if (view) {
+      lastStatusView = view.kind;
+    }
+    return view || null;
+  }
+
+  // the status parameters, each with the catalogue field it matches (the workbench's keyspace
+  // query names a collection in id; its collectionName is the source collection)
+  var statusFilters = [
+    ["database", "DatabaseName"], ["scope", "DataverseName"], ["collection", "id"], ["link", "LinkName"]];
+
+  // the narrowest filter the server accepts that still covers every collection the user has opened;
+  // its parameters combine with AND and take one value each, so it keeps only what they all share
+  function openedCollectionsView() {
+    var opened = cwQueryService.shadows.filter(function (shadow) {
+      return shadow.expanded && !shadow.external && shadow.LinkName;
+    });
+    if (!opened.length) {
+      return null;
+    }
+    var params = {};
+    statusFilters.forEach(function (filter) {
+      var value = opened[0][filter[1]];
+      if (typeof value === "string" && value.length && opened.every(function (shadow) {
+        return shadow[filter[1]] === value;
+      })) {
+        params[filter[0]] = value;
+      }
+    });
+    return {kind: "opened", params: params, filter: params};
+  }
+
+  function inStatusView(view, shadow, collectionsStats) {
+    if (view.worst) {
+      // worst=N leaves out every collection that is not among the N, which says nothing about them
+      return collectionsStats.hasOwnProperty(shadow.datasetFullyQualifiedName);
+    }
+    return !view.filter || statusFilters.every(function (filter) {
+      return !view.filter.hasOwnProperty(filter[0]) || shadow[filter[1]] === view.filter[filter[0]];
+    });
+  }
+
+  function applyStatusView(view, statsJson) {
+    var collectionsStats = extractShadowingStats(statsJson);
+    updateDatasetShadowingProgress(collectionsStats, function (shadow) {
+      return inStatusView(view, shadow, collectionsStats);
+    });
+    if (_.isEmpty(view.params)) {
+      lastFullStatus = Date.now();
+    }
+    if (view.worst || _.isEmpty(view.params)) {
+      updateFurthestBehind(collectionsStats);
+    }
+  }
+
+  // furthest behind first, as worst=N orders them: unknown lags last, ties by collection name
+  function updateFurthestBehind(collectionsStats) {
+    var n = furthestBehindCount();
+    if (!n) {
+      cwQueryService.furthestBehind = null;
+      return;
+    }
+    var shadowsByName = _.keyBy(cwQueryService.shadows, "datasetFullyQualifiedName");
+    cwQueryService.furthestBehind = Object.keys(collectionsStats)
+      .filter(function (key) { return collectionsStats[key].freshnessLag > 0; })
+      .map(function (key) {
+        var shadow = shadowsByName[key];
+        return {
+          key: key,
+          name: shadow && shadow.DatabaseName ? shadow.DatabaseName + "." + key : key,
+          link: collectionsStats[key].link,
+          freshnessLag: collectionsStats[key].freshnessLag,
+          freshness: freshnessForHumans(collectionsStats[key].freshnessLag)
+        };
+      })
+      .sort(function (a, b) {
+        return b.freshnessLag - a.freshnessLag || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      })
+      .slice(0, n);
+  }
+
+  function getAnalyticsStats(params) {
     var statsRequest = {
       url: cwConstantsService.analyticsStatsURL,
       method: "GET",
+      params: params || {},
       headers: {'Content-Type': 'application/json', 'ignore-401': 'true', 'Analytics-Priority': '-1'}
     };
     return ($http(statsRequest));
@@ -2410,7 +2537,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       for (let i = 0; i < links.length; i++) {
         let linkStates = links[i];
         if ('state' in linkStates) {
-          parseLinkStates(linkStates, collectionsStats);
+          parseLinkStates(linkStates, collectionsStats, links[i].name);
         }
       }
     }
@@ -2418,15 +2545,15 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   }
 
 
-  function parseLinkStates(linkStates, collectionsStats) {
+  function parseLinkStates(linkStates, collectionsStats, linkName) {
       let states = linkStates['state'];
       for (let i = 0; i < states.length; i++) {
         let state = states[i];
-        parseState(state, collectionsStats);
+        parseState(state, collectionsStats, linkName);
       }
   }
 
-  function parseState(state, collectionsStats) {
+  function parseState(state, collectionsStats, linkName) {
     if ('scopes' in state) {
       let scopes = state['scopes'];
       let progress = round(state.progress * 100, 1);
@@ -2441,6 +2568,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
           // freshnessLag is per collection, in milliseconds, and absent while unknown (MB-75322)
           let freshnessLag = collections[j].freshnessLag;
           collectionsStats[scopeName + "." + collections[j].name] = {
+            "link": linkName,
             "progress": progress,
             "timeLag": timeLag,
             "itemsRemaining": itemsRemaining,
@@ -2517,11 +2645,12 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return cwQueryService.linkFreshness[key] || null;
   }
 
-  function updateDatasetShadowingProgress(shadowingStats) {
-    let linkFreshness = {};
+  // covers says which collections the response speaks for; one it covers but does not list is not
+  // ingesting, while one outside it keeps what an earlier response said
+  function updateDatasetShadowingProgress(shadowingStats, covers) {
     for (var i = 0; i < cwQueryService.shadows.length; i++) {
       var shadow = cwQueryService.shadows[i];
-      if (!shadow.external) {
+      if (!shadow.external && (!covers || covers(shadow))) {
         if (shadowingStats.hasOwnProperty(shadow.datasetFullyQualifiedName)) {
           var collectionStats = shadowingStats[shadow.datasetFullyQualifiedName];
           if (collectionStats != null) {
@@ -2529,11 +2658,6 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
             shadow.timeLag = collectionStats.timeLag;
             shadow.freshnessLag = collectionStats.freshnessLag;
             shadow.freshness = freshnessForHumans(collectionStats.freshnessLag);
-            if (shadow.freshnessLag !== null) {
-              addToLinkFreshness(linkFreshness, linkFreshnessKey(shadow.LinkName), shadow.freshnessLag);
-              addToLinkFreshness(linkFreshness, linkFreshnessKey(shadow.LinkName, shadow.DataverseName),
-                  shadow.freshnessLag);
-            }
             shadow.itemsRemaining = collectionStats.itemsRemaining;
             shadow.remaining = shadow.progress === 100 ? 0 : 1;
             if (shadow.link)
@@ -2564,6 +2688,21 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
           shadow.link.itemsQueued = 0;
           shadow.link.mutationsPerSecond = 0;
         }
+      }
+    }
+    updateLinkFreshness();
+  }
+
+  // over every collection, not only those the last response covered, so a link's roll-up never
+  // shrinks to whatever subset a filtered or worst=N poll fetched
+  function updateLinkFreshness() {
+    let linkFreshness = {};
+    for (var i = 0; i < cwQueryService.shadows.length; i++) {
+      var shadow = cwQueryService.shadows[i];
+      if (!shadow.external && typeof shadow.freshnessLag === "number") {
+        addToLinkFreshness(linkFreshness, linkFreshnessKey(shadow.LinkName), shadow.freshnessLag);
+        addToLinkFreshness(linkFreshness, linkFreshnessKey(shadow.LinkName, shadow.DataverseName),
+            shadow.freshnessLag);
       }
     }
     cwQueryService.linkFreshness = linkFreshness;
