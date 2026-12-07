@@ -129,8 +129,8 @@ export const OBJECT_TYPES = [
   },
   {
     key: "CATALOG",
-    label: "Linked Catalog",
-    noun: "linked catalog",
+    label: "Catalog",
+    noun: "catalog",
     ddl: [PRIVILEGES.DROP],
     object: [PRIVILEGES.CREATE_COLLECTION],
     ddlTargets: ["ANY"],
