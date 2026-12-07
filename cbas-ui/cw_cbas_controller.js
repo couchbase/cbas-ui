@@ -316,10 +316,18 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     qc.toggleEmptyScopes = function() {cwQueryService.showEmptyScopes = !cwQueryService.showEmptyScopes;};
     qc.scopeEmpty = function(dataverse) {
       if (!cwQueryService.globalLinks) {
-        return !cwQueryService.shadows.some(shadow => shadow.DataverseName == dataverse.DataverseName);
+        // a scope of the same name in another database is not this one
+        return !cwQueryService.shadows.some(shadow => shadow.DataverseName == dataverse.DataverseName &&
+            (!dataverse.DatabaseName || shadow.DatabaseName == dataverse.DatabaseName));
       }
       return !cwQueryService.shadows.some(shadow => shadow.linkDataverseName == dataverse.DataverseName) &&
             getLinksInDataverse(dataverse.DataverseName).length == 1;
+    };
+
+    // a database with no scope left once its empty scopes are hidden; worked out on each digest, like
+    // scopeEmpty, so one reappears as soon as a collection is created in it
+    qc.databaseEmpty = function(database) {
+      return getDataverseInDatabase(database).every(qc.scopeEmpty);
     };
 
     // helper functions //
