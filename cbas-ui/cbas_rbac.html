@@ -223,7 +223,7 @@ licenses/APL2.txt.
     <div class="cbui-table" ng-if="rbacCtl.users.length">
       <div class="cbui-table-header padding-left">
         <span class="cbui-table-cell">username</span>
-        <span class="cbui-table-cell flex-grow-half">domain</span>
+        <span class="cbui-table-cell flex-grow-half resp-hide-xsml">auth domain</span>
         <span class="cbui-table-cell flex-grow-2">service roles</span>
         <span class="cbui-table-cell flex-grow-half">direct privileges</span>
       </div>
@@ -239,8 +239,8 @@ licenses/APL2.txt.
             <span ng-if="user.unknown && !user.superseded" class="label warning">orphaned</span>
             <span ng-if="user.superseded" class="label warning">former account</span>
           </span>
-          <span class="cbui-table-cell flex-grow-half">
-            {{user.domain === 'local' ? 'Couchbase' : 'External'}}
+          <span class="cbui-table-cell flex-grow-half resp-hide-xsml">
+            {{rbacCtl.domainLabel(user.domain)}}
           </span>
           <span class="cbui-table-cell flex-grow-2 wrap">
             <span ng-repeat="role in user.roles track by $index">{{role}}<span ng-if="!$last">, </span></span>
@@ -270,6 +270,12 @@ licenses/APL2.txt.
             account and does not hold them, so they grant nothing. Purging names
             the account they were granted to, so it removes these and leaves the
             current {{user.id}} untouched.
+          </p>
+
+          <p class="text-smaller margin-bottom-half" ng-if="rbacCtl.isBuiltInAdmin(user)">
+            The built-in Administrator holds Full Admin, which these roles do not
+            govern: it may do everything regardless, so there is nothing to grant
+            it here.
           </p>
 
           <p class="text-smaller" ng-if="user.name"><strong>full name:</strong> {{user.name}}</p>
@@ -314,7 +320,7 @@ licenses/APL2.txt.
               several users need the same thing, granting it to a role they hold
               keeps it in one place.
             </p>
-            <span ng-if="rbacCtl.canManage && !user.unknown">
+            <span ng-if="rbacCtl.canManage && !user.unknown && !rbacCtl.isBuiltInAdmin(user)">
               <button class="outline" ng-click="rbacCtl.grantToUser(user)">Grant Privilege</button>
               <button ng-click="rbacCtl.editUserRoles(user)">Edit Service Roles</button>
             </span>

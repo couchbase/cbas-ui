@@ -71,6 +71,8 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
   rbacCtl.roleDisplayName = cwRbacService.roleDisplayName;
   rbacCtl.roleDescription = cwRbacService.roleDescription;
   rbacCtl.isBuiltIn = cwRbacService.isBuiltInRole;
+  rbacCtl.isBuiltInAdmin = cwRbacService.isBuiltInAdmin;
+  rbacCtl.domainLabel = cwRbacService.domainLabel;
 
   refresh();
 

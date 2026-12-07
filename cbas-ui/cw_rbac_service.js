@@ -247,6 +247,30 @@ export function namesFor(objects, objectTypeKey, targetKind, target) {
   return names.sort();
 }
 
+// The domains an account can come from, named as Users & Groups names them.
+// `admin` is the built-in Administrator: it is not one of the cluster's users
+// at all - /settings/rbac/users does not list it, and the page only shows it
+// because /whoami names the viewer - so it is neither of the other two, and
+// calling it External said something false.
+export const USER_DOMAINS = {
+  local: "Couchbase",
+  external: "External",
+  admin: "Built-in"
+};
+
+export function domainLabel(domain) {
+  var known = USER_DOMAINS[String(domain || "local").toLowerCase()];
+  return known || String(domain);
+}
+
+// The built-in Administrator holds Full Admin, which bypasses service RBAC
+// outright, so nothing granted here would change what it may do. Nor can
+// anything be: the engine looks a grantee up among the cluster's users, does
+// not find this one, and refuses the statement as naming no such user.
+export function isBuiltInAdmin(user) {
+  return !!user && String(user.domain || "").toLowerCase() === "admin";
+}
+
 // Naming a grantee the cluster no longer has is how orphaned rows are cleaned
 // up: validateGrantees calls removeUser - which deletes that user's Privilege
 // and AssignedRole rows - and only then raises one of these. So a statement
@@ -769,6 +793,8 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
     targetsFor: targetsFor,
     objectTypeByKey: objectTypeByKey,
     isBuiltInRole: isBuiltInRole,
+    isBuiltInAdmin: isBuiltInAdmin,
+    domainLabel: domainLabel,
     targetLabel: targetLabel,
     targetNoun: targetNoun,
     namesFor: namesFor,
