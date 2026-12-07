@@ -65,9 +65,9 @@ export const PRIVILEGES = {
 };
 
 // What may be said about each kind of object, mirroring ObjectType.getPrivileges
-// in the engine. `ddl` privileges are written without ON and cover objects that
-// do not exist yet; `object` privileges are written with ON and name objects
-// that do.
+// in the engine. `ddl` privileges - CREATE, DROP, ALTER - are written without
+// ON and are held over a kind of object wherever the target allows, never on
+// one object; `object` privileges are written with ON and can name one.
 //
 // `targets` lists the target forms the grammar accepts for that object type.
 // They are not interchangeable - the parser has a separate production per form,
@@ -129,7 +129,7 @@ export const OBJECT_TYPES = [
   },
   {
     key: "CATALOG",
-    label: "Linked catalog",
+    label: "Linked Catalog",
     noun: "linked catalog",
     ddl: [PRIVILEGES.DROP],
     object: [PRIVILEGES.CREATE_COLLECTION],
@@ -198,22 +198,34 @@ export const OBJECT_TYPES = [
 // for: "One link", not "One object", is what tells a user the name to supply
 // is a link's. "Every ..." rather than "any ...": what the grammar spells ANY
 // is a standing grant that covers objects created after it, and users read
-// "any" as "one of". A DDL privilege's ANY is about objects that do not exist
-// yet, so it reads as where they may be created rather than as all of them.
-export function targetLabel(objectTypeKey, targetKind, isDdl) {
-  var noun = targetNoun(objectTypeKey);
+// "any" as "one of". A type with no ON form at all - database, role and the
+// like - has only the DDL privileges, so its ANY reads as everywhere rather
+// than as a set of objects to pick from. Title case, like the dialog's other
+// fixed choices, which also sets them apart from names, which are as written.
+export function targetLabel(objectTypeKey, targetKind) {
+  var type = objectTypeByKey(objectTypeKey);
+  var noun = titleCase(targetNoun(objectTypeKey));
   switch (targetKind) {
     case "ANY":
-      return isDdl ? "Everywhere" : "Every " + noun;
+      return type && type.objectTargets.indexOf("ANY") >= 0 ? "Every " + noun : "Everywhere";
     case "DATABASE":
-      return "In a database";
+      return "In a Database";
     case "SCOPE":
-      return "In a scope";
+      return "In a Scope";
     case "OBJECT":
     case "NAME":
       return "One " + noun;
   }
   return targetKind;
+}
+
+export function titleCase(words) {
+  return String(words).replace(/\b[a-z]/g, function (letter) { return letter.toUpperCase(); });
+}
+
+// The heading the names of a type are listed under: "Links".
+export function namesHeading(objectTypeKey) {
+  return titleCase(targetNoun(objectTypeKey)) + "s";
 }
 
 // The kind of object the OBJECT and NAME target forms name.
@@ -450,6 +462,15 @@ export function objectTypeByKey(key) {
   return OBJECT_TYPES.filter(function (type) { return type.key === key; })[0];
 }
 
+// What a DDL privilege reaches, said beside it in the dialog where it is not
+// obvious. CREATE needs no note. DROP and ALTER held over a scope, a database
+// or everywhere reach every object of the kind there, the ones that exist now
+// included, which a user reading "DROP" beside "One link" would not guess.
+// Dropping one object without them is what owning it allows.
+export function ddlNote(privilege) {
+  return privilege === PRIVILEGES.CREATE ? "" : "every one, existing or yet to be created";
+}
+
 // The privileges offered for an object type, tagged with the form they take.
 // CREATE on a collection and SELECT on a collection are both "collection
 // privileges" to a user, but they build different statements, so the tag has to
@@ -460,10 +481,93 @@ export function privilegesFor(objectTypeKey) {
     return [];
   }
   return type.ddl.map(function (privilege) {
-    return {privilege: privilege, ddl: true, label: privilege};
+    return {privilege: privilege, ddl: true, label: privilege, note: ddlNote(privilege)};
   }).concat(type.object.map(function (privilege) {
     return {privilege: privilege, ddl: false, label: privilege};
   }));
+}
+
+// The target forms offered for a type, before any privilege is chosen: every
+// form either kind of privilege on it accepts, in one fixed order from widest
+// to narrowest. The target comes first in the dialog because it decides which
+// privileges make sense at all - see privilegesForTarget.
+var TARGET_ORDER = ["ANY", "DATABASE", "SCOPE", "OBJECT", "NAME"];
+
+export function targetsForType(objectTypeKey) {
+  var type = objectTypeByKey(objectTypeKey);
+  if (!type) {
+    return [];
+  }
+  return TARGET_ORDER.filter(function (kind) {
+    return type.ddlTargets.indexOf(kind) >= 0 || type.objectTargets.indexOf(kind) >= 0;
+  });
+}
+
+// Which kinds of link each link privilege can ever be used on, from the
+// statements that check it. Where the engine accepts a family, so does this:
+// the point is to drop grants that can never be exercised, not to second-guess
+// one that might. The kinds are as Metadata.`Link` spells them in its Type
+// field; the local link has none and is not a global link anyway.
+//
+//   CONNECT, DISCONNECT  CONNECT LINK streams a remote Couchbase or a Kafka link
+//   COPY TO              LinkUtils.WRITER_SUPPORTED_LINKS
+//   COPY FROM            the external read adapters, and remote Couchbase
+//   CREATE COLLECTION    shadow (Couchbase), Kafka, and external collections
+//   CREATE CATALOG       an Iceberg catalog's link is an external-dataset link
+//   CREATE FUNCTION      an external function calls out through an HTTP link
+var EXTERNAL_LINK_KINDS = ["S3", "AZUREBLOB", "AZUREDATALAKE", "GCS", "HDFS", "HTTP"];
+export const LINK_KINDS_BY_PRIVILEGE = {
+  "CONNECT": ["COUCHBASE", "KAFKA"],
+  "DISCONNECT": ["COUCHBASE", "KAFKA"],
+  "COPY TO": ["S3", "COUCHBASE"],
+  "COPY FROM": EXTERNAL_LINK_KINDS.concat(["COUCHBASE"]),
+  "CREATE COLLECTION": EXTERNAL_LINK_KINDS.concat(["COUCHBASE", "KAFKA"]),
+  "CREATE CATALOG": EXTERNAL_LINK_KINDS,
+  "CREATE FUNCTION": ["HTTP"]
+};
+
+export const LINK_KIND_LABELS = {
+  COUCHBASE: "Couchbase",
+  S3: "S3",
+  AZUREBLOB: "Azure Blob",
+  AZUREDATALAKE: "Azure Data Lake",
+  GCS: "Google Cloud Storage",
+  KAFKA: "Kafka",
+  HDFS: "HDFS",
+  HTTP: "HTTP"
+};
+
+// The privileges offered once a target is chosen. A DDL privilege has no ON
+// form, so it is offered only where the grammar lets it be targeted - never at
+// one named object, which the engine refuses as "Wrong syntax for grant DROP
+// on a COLLECTION". A privilege on objects is offered where its form is
+// accepted, and on one named link only if that kind of link can use it. An
+// unknown kind - a link typed because the names could not be read - restricts
+// nothing.
+export function privilegesForTarget(objectTypeKey, targetKind, linkKind) {
+  var type = objectTypeByKey(objectTypeKey);
+  if (!type) {
+    return [];
+  }
+  return privilegesFor(objectTypeKey).filter(function (privilege) {
+    var targets = privilege.ddl ? type.ddlTargets : type.objectTargets;
+    if (targets.indexOf(targetKind) < 0) {
+      return false;
+    }
+    if (type.key === "LINK" && targetKind === "NAME" && linkKind && !privilege.ddl) {
+      var kinds = LINK_KINDS_BY_PRIVILEGE[privilege.privilege];
+      return !kinds || kinds.indexOf(linkKind) >= 0;
+    }
+    return true;
+  });
+}
+
+// The kind of the named link, if the names read knows it.
+export function linkKindOf(objects, name) {
+  var row = (objects || []).filter(function (row) {
+    return row.kind === "LINK" && row.Name === name;
+  })[0];
+  return row ? row.linkType || null : null;
 }
 
 export function targetsFor(objectTypeKey, isDdl) {
@@ -639,24 +743,62 @@ export function buildRevokeRoles(roleNames, grantees) {
 // with no scope means IN DATABASE, all three names mean one object - so the
 // form is read back off the record rather than remembered.
 export function revokeForGrant(row) {
+  var spec = grantSpecOf(row);
+  spec.grantees = [{name: row.Grantee, type: row.GranteeType, domain: row.GranteeDomain}];
+  return buildRevoke(spec);
+}
+
+function grantSpecOf(row) {
   var target = row.Object || {};
   var objectType = target.ObjectType || row.ObjectType;
   var type = objectTypeByKey(objectType);
   var isDdl = !!type && type.ddl.indexOf(row.Privilege) >= 0 && type.object.indexOf(row.Privilege) < 0;
-  var targetKind = targetKindOf(objectType, isDdl, target);
 
-  return buildRevoke({
+  return {
     privileges: [row.Privilege],
     objectType: objectType,
     ddl: isDdl,
-    targetKind: targetKind,
+    targetKind: targetKindOf(objectType, isDdl, target),
     target: {
       database: target.DatabaseName,
       scope: target.ScopeName,
       name: target.ObjectName
-    },
-    grantees: [{name: row.Grantee, type: row.GranteeType, domain: row.GranteeDomain}]
+    }
+  };
+}
+
+// Which of the privileges on offer the grantee already holds, directly, on
+// the target as the form has it. A grant is idempotent - the engine skips one
+// already held - so ticking it again does nothing. A held row matches when it
+// names the same privilege and its target reads back as the same clause: that
+// is what the engine resolved the earlier grant to, so it is the comparison
+// that cannot drift from the statement. A target not yet complete matches
+// nothing.
+export function heldPrivileges(rows, objectTypeKey, targetKind, target, offered) {
+  var held = {};
+  (offered || []).forEach(function (option) {
+    var wanted;
+    try {
+      wanted = formatTarget(objectTypeKey, option.ddl, targetKind, target);
+    } catch (error) {
+      return;
+    }
+    held[option.privilege] = (rows || []).some(function (row) {
+      if (row.Privilege !== option.privilege) {
+        return false;
+      }
+      var spec = grantSpecOf(row);
+      if (spec.objectType !== objectTypeKey || spec.ddl !== !!option.ddl) {
+        return false;
+      }
+      try {
+        return formatTarget(spec.objectType, spec.ddl, spec.targetKind, spec.target) === wanted;
+      } catch (error) {
+        return false;
+      }
+    });
   });
+  return held;
 }
 
 // Which target form a stored grant was written in. A link or catalog grant
@@ -741,7 +883,8 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
   // viewer, so it lists what the viewer may see - which is the right list for
   // the one granting, who is usually handing out access the grantee lacks.
   var OBJECT_NAMES_QUERY =
-    "SELECT 'LINK' AS kind, l.Name FROM Metadata.`Link` AS l WHERE l.DataverseName IS UNKNOWN " +
+    "SELECT 'LINK' AS kind, l.Name, l.`Type` AS linkType FROM Metadata.`Link` AS l " +
+    "WHERE l.DataverseName IS UNKNOWN " +
     "UNION ALL " +
     "SELECT 'CATALOG' AS kind, c.CatalogName AS Name FROM Metadata.`Catalog` AS c " +
     "UNION ALL " +
@@ -791,9 +934,17 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
     roleDescription: roleDescription,
     privilegesFor: privilegesFor,
     targetsFor: targetsFor,
+    targetsForType: targetsForType,
+    privilegesForTarget: privilegesForTarget,
+    linkKindOf: linkKindOf,
+    LINK_KIND_LABELS: LINK_KIND_LABELS,
     objectTypeByKey: objectTypeByKey,
     isBuiltInRole: isBuiltInRole,
     isBuiltInAdmin: isBuiltInAdmin,
+    ddlNote: ddlNote,
+    namesHeading: namesHeading,
+    titleCase: titleCase,
+    heldPrivileges: heldPrivileges,
     domainLabel: domainLabel,
     targetLabel: targetLabel,
     targetNoun: targetNoun,

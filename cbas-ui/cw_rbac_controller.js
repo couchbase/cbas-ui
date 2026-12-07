@@ -524,11 +524,12 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
   // force a role into existence to hold it. Which principal it is changes only
   // the grantee clause, so both entry points meet here.
   function grantToRole(role) {
-    grantPrivilege({name: role.name, type: "ROLE"}, role.name);
+    grantPrivilege({name: role.name, type: "ROLE"}, role.name, role.privileges);
   }
 
   function grantToUser(user) {
-    grantPrivilege({name: user.id, type: "USER", domain: user.domain}, granteeLabel(user));
+    grantPrivilege({name: user.id, type: "USER", domain: user.domain}, granteeLabel(user),
+                   user.privileges);
   }
 
   // External and local users can share a name and are different accounts, so
@@ -539,7 +540,9 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
       : user.id;
   }
 
-  function grantPrivilege(grantee, label) {
+  // `holding` is the grantee's own privilege rows, which say what granting
+  // again would not change.
+  function grantPrivilege(grantee, label, holding) {
     var options = {
       granteeLabel: label,
       objectType: "COLLECTION",
@@ -563,26 +566,54 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
       nameNoun: function () {
         return cwRbacService.targetNoun(options.objectType);
       },
-      targetLabel: function (kind) {
-        return cwRbacService.targetLabel(options.objectType, kind, isDdl());
+      // Links and catalogs are global: the only targets are every one or one
+      // by name, so with the names read both fit one list - "Every link", then
+      // the links - rather than a Scope choice followed by a Name.
+      combined: function () {
+        return opened.scope.namesKnown && opened.scope.targetOptions.indexOf("NAME") >= 0;
       },
+      globalNames: [],
+      namesHeading: function () {
+        return cwRbacService.namesHeading(options.objectType);
+      },
+      // The combined list's model, read from and written to the target: "ANY",
+      // or "NAME:" and the name. The prefix keeps a link called ANY apart.
+      targetPick: function (value) {
+        if (arguments.length) {
+          if (value === "ANY") {
+            options.targetKind = "ANY";
+            options.target.name = "";
+          } else {
+            options.targetKind = "NAME";
+            options.target.name = String(value).slice("NAME:".length);
+          }
+        }
+        return options.targetKind === "NAME" ? "NAME:" + options.target.name : "ANY";
+      },
+      targetLabel: function (kind) {
+        return cwRbacService.targetLabel(options.objectType, kind);
+      },
+      // Set when one link is picked whose kind the names read knows: what the
+      // privileges were narrowed by, so the dialog can say so.
+      linkKindLabel: "",
       // "Link", "Collection" - the label says what kind of name is wanted.
       nameLabel: function () {
-        var noun = cwRbacService.targetNoun(options.objectType);
-        return noun.charAt(0).toUpperCase() + noun.slice(1);
+        return cwRbacService.titleCase(cwRbacService.targetNoun(options.objectType));
       },
       nameOptions: [],
       databases: databaseNames(),
-      // Which privileges and which target forms are on offer follow from the
-      // object type, but they are stored rather than computed in the template:
+      // Which target forms are on offer follow from the object type, and which
+      // privileges from the target, but both are stored rather than computed in
+      // the template:
       // ng-repeat over a function that builds fresh objects never settles, and
       // the digest aborts instead of rendering.
       privilegeOptions: [],
+      // The offered privileges the grantee already holds on this target.
+      held: {},
       targetOptions: [],
       scopes: [],
-      isDdl: isDdl,
-      // A privilege on an object and one on objects that do not exist yet are
-      // different statements, so they cannot be granted together.
+      // A DDL privilege, held over a kind of object, and one on the objects
+      // themselves are different statements, so they cannot be granted together.
       mixesForms: function () {
         var picked = chosenPrivileges();
         return picked.some(function (p) { return p.ddl; }) && picked.some(function (p) { return !p.ddl; });
@@ -596,14 +627,6 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
     function chosenPrivileges() {
       return opened.scope.privilegeOptions
         .filter(function (privilege) { return !!options.privileges[privilege.privilege]; });
-    }
-
-    // With nothing ticked the form is still deciding, and a DDL grant is the
-    // wider of the two - so the target forms offered start as the DDL ones and
-    // narrow once a privilege picks a side.
-    function isDdl() {
-      var picked = chosenPrivileges();
-      return picked.length ? picked[0].ddl : true;
     }
 
     function previewStatement() {
@@ -635,14 +658,46 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
       if (newType !== oldType) {
         options.privileges = {};
         options.targetKind = "ANY";
+        options.target.name = "";
       }
-      opened.scope.privilegeOptions = cwRbacService.privilegesFor(newType);
+      opened.scope.targetOptions = cwRbacService.targetsForType(newType);
+      opened.scope.globalNames = cwRbacService.namesFor(rbacCtl.objectNames, newType, "NAME", {});
     });
 
-    // The offered target forms depend on the object type and on whether what is
-    // ticked is a DDL privilege, so they follow both.
-    opened.scope.$watch(isDdl, refreshTargets);
-    opened.scope.$watch("options.objectType", refreshTargets);
+    // The target is chosen first, and decides which privileges make sense: no
+    // DDL privilege on one named object, and on one named link only what that
+    // kind of link can use. A tick the new target does not offer is dropped -
+    // left behind it would build a grant the form no longer shows.
+    opened.scope.$watchGroup(["options.objectType", "options.targetKind", "options.target.name"], function () {
+      var linkKind = options.objectType === "LINK" && options.targetKind === "NAME" && options.target.name
+        ? cwRbacService.linkKindOf(rbacCtl.objectNames, options.target.name)
+        : null;
+      opened.scope.linkKindLabel = linkKind ? (cwRbacService.LINK_KIND_LABELS[linkKind] || linkKind) : "";
+      opened.scope.privilegeOptions =
+        cwRbacService.privilegesForTarget(options.objectType, options.targetKind, linkKind);
+      var offered = opened.scope.privilegeOptions.map(function (p) { return p.privilege; });
+      Object.keys(options.privileges).forEach(function (privilege) {
+        if (offered.indexOf(privilege) < 0) {
+          delete options.privileges[privilege];
+        }
+      });
+      refreshHeld();
+    });
+
+    // What the grantee holds already is shown, but cannot be ticked: granting
+    // it again would change nothing. A tick it had is dropped with it.
+    function refreshHeld() {
+      opened.scope.held = cwRbacService.heldPrivileges(holding, options.objectType,
+        options.targetKind, options.target, opened.scope.privilegeOptions);
+      Object.keys(opened.scope.held).forEach(function (privilege) {
+        if (opened.scope.held[privilege]) {
+          delete options.privileges[privilege];
+        }
+      });
+    }
+
+    opened.scope.$watchGroup(["options.target.database", "options.target.scope",
+                              "options.target.name", "options.target.arity"], refreshHeld);
 
     opened.scope.$watch("options.target.database", function () {
       opened.scope.scopes = scopeNames(options.target.database);
@@ -660,13 +715,6 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
         options.target.name = "";
       }
     });
-
-    function refreshTargets() {
-      opened.scope.targetOptions = cwRbacService.targetsFor(options.objectType, isDdl());
-      if (opened.scope.targetOptions.indexOf(options.targetKind) < 0) {
-        options.targetKind = opened.scope.targetOptions[0] || "ANY";
-      }
-    }
 
     opened.onOk(function () {
       var statement = previewStatement();

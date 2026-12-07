@@ -22,25 +22,21 @@ licenses/APL2.txt.
         </select>
       </div>
 
-      <div class="formrow">
-        <label>Privileges</label>
-        <div ng-repeat="privilege in privilegeOptions track by privilege.privilege">
-          <input
-             type="checkbox"
-             id="rbac_privilege_{{privilege.privilege.replace(' ', '_')}}"
-             ng-model="options.privileges[privilege.privilege]">
-          <label for="rbac_privilege_{{privilege.privilege.replace(' ', '_')}}">
-            {{privilege.label}}
-            <span class="text-smaller grayblack-3" ng-if="privilege.ddl">&mdash; on objects not yet created</span>
-          </label>
-        </div>
-        <div class="error error-field" ng-show="mixesForms()">
-          A privilege over objects that do not exist yet cannot be granted in the
-          same statement as one on an existing object. Grant them separately.
-        </div>
+      <div class="formrow" ng-if="combined()">
+        <label for="rbac_target_choice">{{nameLabel()}}</label>
+        <select
+           id="rbac_target_choice"
+           ng-model="targetPick"
+           ng-model-options="{getterSetter: true}"
+           required>
+          <option value="ANY">{{targetLabel('ANY')}}</option>
+          <optgroup label="{{namesHeading()}}" ng-if="globalNames.length">
+            <option ng-repeat="name in globalNames track by name" value="NAME:{{name}}">{{name}}</option>
+          </optgroup>
+        </select>
       </div>
 
-      <div class="formrow">
+      <div class="formrow" ng-if="!combined()">
         <label for="rbac_target_kind">Scope</label>
         <select id="rbac_target_kind" ng-model="options.targetKind" required>
           <option ng-repeat="kind in targetOptions track by kind" value="{{kind}}">{{targetLabel(kind)}}</option>
@@ -64,7 +60,7 @@ licenses/APL2.txt.
         </select>
       </div>
 
-      <div class="formrow" ng-if="options.targetKind === 'OBJECT' || options.targetKind === 'NAME'">
+      <div class="formrow" ng-if="(options.targetKind === 'OBJECT' || options.targetKind === 'NAME') && !combined()">
         <label for="rbac_object_name_choice" ng-if="namesKnown">{{nameLabel()}}</label>
         <select
            id="rbac_object_name_choice"
@@ -103,6 +99,32 @@ licenses/APL2.txt.
         <div class="desc">
           A function's identity includes how many arguments it takes, so a grant
           on one overload does not cover another.
+        </div>
+      </div>
+
+      <div class="formrow">
+        <label>Privileges</label>
+        <div class="desc" ng-if="linkKindLabel">
+          Only what a {{linkKindLabel}} link can be used for is offered.
+        </div>
+        <div ng-repeat="privilege in privilegeOptions track by privilege.privilege">
+          <input
+             type="checkbox"
+             id="rbac_privilege_{{privilege.privilege.replace(' ', '_')}}"
+             ng-model="options.privileges[privilege.privilege]"
+             ng-disabled="held[privilege.privilege]">
+          <label
+             for="rbac_privilege_{{privilege.privilege.replace(' ', '_')}}"
+             ng-class="{'grayblack-3': held[privilege.privilege]}">
+            {{privilege.label}}
+            <span class="text-smaller grayblack-3" ng-if="privilege.note">&mdash; {{privilege.note}}</span>
+            <span class="text-smaller grayblack-3" ng-if="held[privilege.privilege]">&mdash; already granted</span>
+          </label>
+        </div>
+        <div class="error error-field" ng-show="mixesForms()">
+          CREATE, DROP and ALTER are held over every object of the kind, not
+          on the objects themselves, so they cannot be granted in the same
+          statement as SELECT and the like. Grant them separately.
         </div>
       </div>
 
