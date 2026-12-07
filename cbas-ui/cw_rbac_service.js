@@ -83,6 +83,7 @@ export const OBJECT_TYPES = [
   {
     key: "COLLECTION",
     label: "Collection",
+    noun: "collection",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [PRIVILEGES.SELECT, PRIVILEGES.INSERT, PRIVILEGES.UPSERT, PRIVILEGES.DELETE, PRIVILEGES.ANALYZE],
     ddlTargets: ["ANY", "DATABASE", "SCOPE"],
@@ -91,6 +92,7 @@ export const OBJECT_TYPES = [
   {
     key: "VIEW",
     label: "View",
+    noun: "view",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [PRIVILEGES.SELECT],
     ddlTargets: ["ANY", "DATABASE", "SCOPE"],
@@ -99,6 +101,7 @@ export const OBJECT_TYPES = [
   {
     key: "DATABASE",
     label: "Database",
+    noun: "database",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [],
     ddlTargets: ["ANY"],
@@ -107,6 +110,7 @@ export const OBJECT_TYPES = [
   {
     key: "SCOPE",
     label: "Scope",
+    noun: "scope",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [],
     ddlTargets: ["ANY", "DATABASE"],
@@ -115,6 +119,7 @@ export const OBJECT_TYPES = [
   {
     key: "LINK",
     label: "Link",
+    noun: "link",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP, PRIVILEGES.ALTER],
     object: [PRIVILEGES.CONNECT, PRIVILEGES.DISCONNECT, PRIVILEGES.COPY_TO, PRIVILEGES.COPY_FROM,
              PRIVILEGES.CREATE_COLLECTION, PRIVILEGES.CREATE_CATALOG, PRIVILEGES.CREATE_FUNCTION,
@@ -125,6 +130,7 @@ export const OBJECT_TYPES = [
   {
     key: "CATALOG",
     label: "Linked catalog",
+    noun: "linked catalog",
     ddl: [PRIVILEGES.DROP],
     object: [PRIVILEGES.CREATE_COLLECTION],
     ddlTargets: ["ANY"],
@@ -133,6 +139,7 @@ export const OBJECT_TYPES = [
   {
     key: "FUNCTION",
     label: "Function",
+    noun: "function",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [PRIVILEGES.EXECUTE],
     ddlTargets: ["ANY", "DATABASE", "SCOPE"],
@@ -146,6 +153,7 @@ export const OBJECT_TYPES = [
     // is no DDL privilege on one to grant.
     key: "LIBRARY",
     label: "Library",
+    noun: "library",
     ddl: [],
     object: [PRIVILEGES.USAGE],
     ddlTargets: [],
@@ -154,6 +162,10 @@ export const OBJECT_TYPES = [
   {
     key: "INDEX",
     label: "Index",
+    noun: "index",
+    // The one form that names an object names collections, not an index: an
+    // index privilege is held over the collections it may index.
+    targetNoun: "collection",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [],
     // An index privilege always names the collections it applies to, even when
@@ -165,6 +177,7 @@ export const OBJECT_TYPES = [
   {
     key: "SYNONYM",
     label: "Synonym",
+    noun: "synonym",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [],
     ddlTargets: ["ANY", "DATABASE", "SCOPE"],
@@ -173,6 +186,7 @@ export const OBJECT_TYPES = [
   {
     key: "ROLE",
     label: "Role",
+    noun: "role",
     ddl: [PRIVILEGES.CREATE, PRIVILEGES.DROP],
     object: [],
     ddlTargets: ["ANY"],
@@ -180,16 +194,58 @@ export const OBJECT_TYPES = [
   }
 ];
 
-// How each target form reads in the UI. "Every ..." rather than "any ...":
-// what the grammar spells ANY is a standing grant that covers objects created
-// after it, and users read "any" as "one of".
-export const TARGET_LABELS = {
-  ANY: "Everywhere",
-  DATABASE: "In a database",
-  SCOPE: "In a scope",
-  OBJECT: "One object",
-  NAME: "One object"
-};
+// How each target form reads in the UI, in the words of the object type it is
+// for: "One link", not "One object", is what tells a user the name to supply
+// is a link's. "Every ..." rather than "any ...": what the grammar spells ANY
+// is a standing grant that covers objects created after it, and users read
+// "any" as "one of". A DDL privilege's ANY is about objects that do not exist
+// yet, so it reads as where they may be created rather than as all of them.
+export function targetLabel(objectTypeKey, targetKind, isDdl) {
+  var noun = targetNoun(objectTypeKey);
+  switch (targetKind) {
+    case "ANY":
+      return isDdl ? "Everywhere" : "Every " + noun;
+    case "DATABASE":
+      return "In a database";
+    case "SCOPE":
+      return "In a scope";
+    case "OBJECT":
+    case "NAME":
+      return "One " + noun;
+  }
+  return targetKind;
+}
+
+// The kind of object the OBJECT and NAME target forms name.
+export function targetNoun(objectTypeKey) {
+  var type = objectTypeByKey(objectTypeKey);
+  return type ? (type.targetNoun || type.noun) : "object";
+}
+
+// The names on offer for the OBJECT or NAME target, out of what
+// getObjectNames read. A scoped object is offered only from the database and
+// scope chosen above it, since that is the only place the statement will look.
+export function namesFor(objects, objectTypeKey, targetKind, target) {
+  var type = objectTypeByKey(objectTypeKey);
+  if (!type || (targetKind !== "OBJECT" && targetKind !== "NAME")) {
+    return [];
+  }
+  var kind = type.targetNoun === "collection" ? "COLLECTION" : type.key;
+  var names = [];
+  (objects || []).forEach(function (row) {
+    if (row.kind !== kind) {
+      return;
+    }
+    if (targetKind === "OBJECT" &&
+        (row.DatabaseName !== target.database || row.DataverseName !== target.scope)) {
+      return;
+    }
+    if (names.indexOf(row.Name) < 0) {
+      names.push(row.Name);
+    }
+  });
+  return names.sort();
+}
 
 // Naming a grantee the cluster no longer has is how orphaned rows are cleaned
 // up: validateGrantees calls removeUser - which deletes that user's Privilege
@@ -408,6 +464,14 @@ function qualified(parts) {
     .join(".");
 }
 
+function requireParts(target, parts) {
+  parts.forEach(function (part) {
+    if (target[part] === undefined || target[part] === null || String(target[part]) === "") {
+      throw new Error("the target has no " + part);
+    }
+  });
+}
+
 // The clause naming what a privilege is on, given the object type, the target
 // form and the names the user picked.
 //
@@ -425,6 +489,16 @@ export function formatTarget(objectTypeKey, isDdl, targetKind, target) {
     throw new Error("a " + (isDdl ? "DDL" : "") + " privilege on " + objectTypeKey +
                     " cannot be targeted " + targetKind);
   }
+
+  // A part left blank is not dropped quietly: `db`.`sales` with the name
+  // missing is no longer a half-finished reference to a collection in sales,
+  // it is a whole reference to a collection called sales.
+  requireParts(target, {
+    DATABASE: ["database"],
+    SCOPE: ["database", "scope"],
+    OBJECT: ["database", "scope", "name"],
+    NAME: ["name"]
+  }[targetKind] || []);
 
   var scopeClause = "";
   if (targetKind === "DATABASE") {
@@ -637,6 +711,24 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
     "SELECT dv.DatabaseName, dv.DataverseName FROM Metadata.`Dataverse` AS dv " +
     "WHERE dv.DataverseName != 'Metadata'";
 
+  // What the grant dialog's Name picker offers: global links, catalogs, and
+  // the collections, views, functions and libraries in each scope. Only global
+  // links, because those are what a link privilege names. It is read as the
+  // viewer, so it lists what the viewer may see - which is the right list for
+  // the one granting, who is usually handing out access the grantee lacks.
+  var OBJECT_NAMES_QUERY =
+    "SELECT 'LINK' AS kind, l.Name FROM Metadata.`Link` AS l WHERE l.DataverseName IS UNKNOWN " +
+    "UNION ALL " +
+    "SELECT 'CATALOG' AS kind, c.CatalogName AS Name FROM Metadata.`Catalog` AS c " +
+    "UNION ALL " +
+    "SELECT CASE WHEN ds.DatasetType = 'VIEW' THEN 'VIEW' ELSE 'COLLECTION' END AS kind, " +
+    "ds.DatabaseName, ds.DataverseName, ds.DatasetName AS Name FROM Metadata.`Dataset` AS ds " +
+    "WHERE ds.DataverseName != 'Metadata' " +
+    "UNION ALL " +
+    "SELECT 'FUNCTION' AS kind, f.DatabaseName, f.DataverseName, f.Name FROM Metadata.`Function` AS f " +
+    "UNION ALL " +
+    "SELECT 'LIBRARY' AS kind, lib.DatabaseName, lib.DataverseName, lib.Name FROM Metadata.`Library` AS lib";
+
   var rbacSource = "ui_rbac";
 
   var service = {
@@ -645,6 +737,7 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
     getPrivileges: getPrivileges,
     getAssignments: getAssignments,
     getKeyspaces: getKeyspaces,
+    getObjectNames: getObjectNames,
     getUsers: getUsers,
     getWhoami: getWhoami,
     // writes
@@ -676,8 +769,10 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
     targetsFor: targetsFor,
     objectTypeByKey: objectTypeByKey,
     isBuiltInRole: isBuiltInRole,
-    OBJECT_TYPES: OBJECT_TYPES,
-    TARGET_LABELS: TARGET_LABELS
+    targetLabel: targetLabel,
+    targetNoun: targetNoun,
+    namesFor: namesFor,
+    OBJECT_TYPES: OBJECT_TYPES
   };
 
   return service;
@@ -746,6 +841,10 @@ function cwRbacServiceFactory($q, $http, cwConstantsService) {
 
   function getAssignments() {
     return query(ASSIGNMENTS_QUERY);
+  }
+
+  function getObjectNames() {
+    return query(OBJECT_NAMES_QUERY);
   }
 
   function getKeyspaces() {

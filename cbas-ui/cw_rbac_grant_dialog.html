@@ -43,7 +43,7 @@ licenses/APL2.txt.
       <div class="formrow">
         <label for="rbac_target_kind">Scope</label>
         <select id="rbac_target_kind" ng-model="options.targetKind" required>
-          <option ng-repeat="kind in targetOptions track by kind" value="{{kind}}">{{targetLabels[kind]}}</option>
+          <option ng-repeat="kind in targetOptions track by kind" value="{{kind}}">{{targetLabel(kind)}}</option>
         </select>
       </div>
 
@@ -65,15 +65,29 @@ licenses/APL2.txt.
       </div>
 
       <div class="formrow" ng-if="options.targetKind === 'OBJECT' || options.targetKind === 'NAME'">
-        <label for="rbac_object_name">Name</label>
+        <label for="rbac_object_name_choice" ng-if="namesKnown">{{nameLabel()}}</label>
+        <select
+           id="rbac_object_name_choice"
+           ng-if="namesKnown && (nameOptions.length || !namesReady())"
+           ng-model="options.target.name"
+           required>
+          <option value="">-- Select {{nameLabel()}} --</option>
+          <option ng-repeat="name in nameOptions track by name" value="{{name}}">{{name}}</option>
+        </select>
+        <div class="desc" ng-if="namesKnown && namesReady() && !nameOptions.length">
+          There is no {{nameNoun()}} here to grant on: a grant can only name one
+          that exists.
+        </div>
+        <label for="rbac_object_name" ng-if="!namesKnown">{{nameLabel()}}</label>
         <input
            id="rbac_object_name"
+           ng-if="!namesKnown"
            ng-model="options.target.name"
            type="text"
            autocorrect="off"
            spellcheck="false"
            autocapitalize="off"
-           placeholder="Name"
+           placeholder="{{nameLabel()}} name"
            required>
       </div>
 

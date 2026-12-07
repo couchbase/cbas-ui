@@ -52,6 +52,9 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
   rbacCtl.roleFilter = "";
   rbacCtl.userFilter = "";
   rbacCtl.keyspaces = {databases: [], scopes: {}};
+  // null until read, and if the read fails: the Name picker then takes a typed
+  // name instead.
+  rbacCtl.objectNames = null;
 
   rbacCtl.refresh = refresh;
   rbacCtl.addRole = addRole;
@@ -93,6 +96,10 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
         // cost the whole page.
         return {databases: [], scopes: {}};
       }),
+      // The same goes for the Name picker, which falls back to typing the name.
+      objectNames: cwRbacService.getObjectNames().catch(function () {
+        return null;
+      }),
       users: cwRbacService.getUsers().catch(function () {
         // Losing the user list costs the Users table, not the page: role
         // administration is still perfectly usable without it.
@@ -106,6 +113,7 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
       rbacCtl.users = buildUsers(data.users, data.privileges, data.assignments, data.whoami,
                                  rbacCtl.usersReadable);
       rbacCtl.keyspaces = data.keyspaces;
+      rbacCtl.objectNames = data.objectNames;
       rbacCtl.canManage = canManage(data.whoami, data.assignments, includedByRole);
     }, function (error) {
       rbacCtl.roles = [];
@@ -541,7 +549,27 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
     var opened = dialog(cwRbacGrantDialogTemplate, {
       options: options,
       objectTypes: cwRbacService.OBJECT_TYPES,
-      targetLabels: cwRbacService.TARGET_LABELS,
+      // A grant can only name an object that exists, and whoever may grant may
+      // read all of the metadata, so the names read is the whole choice: there
+      // is no typing a name it lacks. Only when the read failed is the name
+      // typed instead.
+      namesKnown: rbacCtl.objectNames !== null,
+      // Whether the names listed are final: a scoped name waits on its scope.
+      namesReady: function () {
+        return options.targetKind === "NAME" || (!!options.target.database && !!options.target.scope);
+      },
+      nameNoun: function () {
+        return cwRbacService.targetNoun(options.objectType);
+      },
+      targetLabel: function (kind) {
+        return cwRbacService.targetLabel(options.objectType, kind, isDdl());
+      },
+      // "Link", "Collection" - the label says what kind of name is wanted.
+      nameLabel: function () {
+        var noun = cwRbacService.targetNoun(options.objectType);
+        return noun.charAt(0).toUpperCase() + noun.slice(1);
+      },
+      nameOptions: [],
       databases: databaseNames(),
       // Which privileges and which target forms are on offer follow from the
       // object type, but they are stored rather than computed in the template:
@@ -616,6 +644,19 @@ function cwRbacController($scope, $rootScope, $q, $uibModal, cwRbacService) {
 
     opened.scope.$watch("options.target.database", function () {
       opened.scope.scopes = scopeNames(options.target.database);
+    });
+
+    // The names offered follow the type, the target form, and the database and
+    // scope a scoped name lives in. A pick that is no longer on offer is
+    // dropped rather than kept: it names something in the scope chosen before.
+    opened.scope.$watchGroup(["options.objectType", "options.targetKind",
+                              "options.target.database", "options.target.scope"], function () {
+      opened.scope.nameOptions = cwRbacService.namesFor(
+        rbacCtl.objectNames, options.objectType, options.targetKind, options.target);
+      if (opened.scope.namesKnown && options.target.name &&
+          opened.scope.nameOptions.indexOf(options.target.name) < 0) {
+        options.target.name = "";
+      }
     });
 
     function refreshTargets() {
