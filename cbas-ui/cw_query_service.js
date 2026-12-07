@@ -2205,6 +2205,11 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       });
     }
     refreshAutoCompleteArray();
+    // the reloaded collections take the snapshot on screen at once, rather than reading as unknown
+    // until the next full answer; one it does not list, newly created say, is unknown until then
+    if (lastFullStats) {
+      updateDatasetShadowingProgress(lastFullStats);
+    }
   }
 
   function processClusterBuckets(data) {
@@ -2390,12 +2395,15 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   }
 
   // Each poll sends one request, shaped to what the workbench shows (MB-75612). The whole catalogue
-  // is fetched only every FULL_STATUS_INTERVAL, which is what keeps the collapsed tree's disconnected
-  // markers and each link's roll-up current. In between, polls alternate between a filtered request
-  // for the collections the user has opened and worst=N for the furthest-behind list.
+  // is fetched every FULL_STATUS_INTERVAL, and that one answer is the snapshot every figure on screen
+  // comes from: each collection's status, lag and progress, each link's roll-up and the
+  // furthest-behind list, all replaced together, so no two of them ever show different moments
+  // (MB-76050). In between, a filtered request for the collections the user has opened refreshes
+  // only how fast they are taking updates, which no other panel shows.
   var FULL_STATUS_INTERVAL = 30000;
   var lastFullStatus = 0;
-  var lastStatusView = null;
+  // the collections of the last full answer, which the furthest-behind list is ranked from
+  var lastFullStats = null;
   var FAILURES_BEFORE_ERROR = 3;
   // after a 403, ask again only this often, in case the user's privileges change
   var FORBIDDEN_RETRY_INTERVAL = 60000;
@@ -2473,13 +2481,15 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     state.failures = 0;
     state.error = null;
     state.forbidden = false;
+    // the figures on screen are the last full answer's, so only a full answer dates them
+    if (!_.isEmpty(view.params)) {
+      return;
+    }
     state.stale = status.stale;
     state.asOf = status.asOf !== null ? status.asOf : Date.now();
     // only an unfiltered answer can say there is nothing at all; under MB-75575 that is also what a
     // user who may see no link gets, so it is a state of its own and not a failure
-    if (_.isEmpty(view.params)) {
-      state.empty = status.links.length === 0;
-    }
+    state.empty = status.links.length === 0;
   }
 
   function statusFailed(error) {
@@ -2502,12 +2512,17 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return (typeof n === "number" && n > 0) ? n : 0;
   }
 
+  // re-ranked from the snapshot on screen, so the list never runs ahead of the links beside it
   function setFurthestBehind(n) {
     cwQueryService.options.furthest_behind = n;
-    cwQueryService.furthestBehind = null;
     saveStateToStorage();
-    if (n > 0) {
-      getAnalyticsShadowingStats(true, {kind: "worst", params: {worst: n}, worst: true});
+    if (lastFullStats) {
+      updateFurthestBehind(lastFullStats);
+    } else {
+      cwQueryService.furthestBehind = null;
+      if (n > 0) {
+        getAnalyticsShadowingStats(true);
+      }
     }
   }
 
@@ -2515,20 +2530,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     if (force || Date.now() - lastFullStatus >= FULL_STATUS_INTERVAL) {
       return {kind: "full", params: {}};
     }
-    var views = [];
-    var opened = openedCollectionsView();
-    if (opened) {
-      views.push(opened);
-    }
-    if (furthestBehindCount() > 0) {
-      views.push({kind: "worst", params: {worst: furthestBehindCount()}, worst: true});
-    }
-    // with both wanted, take turns: the one not sent last
-    var view = views.length > 1 && views[0].kind === lastStatusView ? views[1] : views[0];
-    if (view) {
-      lastStatusView = view.kind;
-    }
-    return view || null;
+    return openedCollectionsView();
   }
 
   // the status parameters, each with the catalogue field it matches (the workbench's keyspace
@@ -2557,27 +2559,25 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return {kind: "opened", params: params, filter: params};
   }
 
-  function inStatusView(view, shadow, collectionsStats) {
-    if (view.worst) {
-      // worst=N leaves out every collection that is not among the N, which says nothing about them
-      return shadowStats(collectionsStats, shadow) !== undefined;
-    }
+  function inStatusView(view, shadow) {
     return !view.filter || statusFilters.every(function (filter) {
       return !view.filter.hasOwnProperty(filter[0]) || shadow[filter[1]] === view.filter[filter[0]];
     });
   }
 
+  // a full answer replaces the whole snapshot at once; a filtered one only the rates of what it covers
   function applyStatusView(view, statsJson) {
     var collectionsStats = extractShadowingStats(statsJson);
-    updateDatasetShadowingProgress(collectionsStats, function (shadow) {
-      return inStatusView(view, shadow, collectionsStats);
-    });
-    if (_.isEmpty(view.params)) {
-      lastFullStatus = Date.now();
+    if (!_.isEmpty(view.params)) {
+      updateDatasetActivity(collectionsStats, function (shadow) {
+        return inStatusView(view, shadow);
+      });
+      return;
     }
-    if (view.worst || _.isEmpty(view.params)) {
-      updateFurthestBehind(collectionsStats);
-    }
+    updateDatasetShadowingProgress(collectionsStats);
+    updateFurthestBehind(collectionsStats);
+    lastFullStats = collectionsStats;
+    lastFullStatus = Date.now();
   }
 
   // furthest behind first, as worst=N orders them: unknown lags last, ties by collection name
@@ -2589,7 +2589,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     }
     var shadowsByName = _.keyBy(cwQueryService.shadows, "datasetFullyQualifiedName");
     cwQueryService.furthestBehind = Object.keys(collectionsStats)
-      .filter(function (key) { return collectionsStats[key].freshnessLag > 0; })
+      .filter(function (key) { return isBehind(collectionsStats[key].freshnessLag); })
       .map(function (key) {
         var stats = collectionsStats[key];
         var name = stats.scope + "." + stats.collection;
@@ -2684,6 +2684,9 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       // only reported while a collection backfills from seqno 0; otherwise there is no count to show (MB-75527)
       let itemsRemaining = (typeof state.itemsRemaining === "number" && state.itemsRemaining > 0)
           ? state.itemsRemaining : null;
+      // per state entry, so every collection it lists takes the same rate, as with progress
+      let rate = (typeof state.mutationsPerSecond === "number" && state.mutationsPerSecond >= 0)
+          ? state.mutationsPerSecond : null;
       for (let i = 0; i < scopes.length; i++) {
         let scopeName = scopes[i].name;
         let collections = scopes[i].collections;
@@ -2698,6 +2701,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
             "progress": progress,
             "timeLag": timeLag,
             "itemsRemaining": itemsRemaining,
+            "rate": rate,
             "freshnessLag": (typeof freshnessLag === "number" && freshnessLag >= 0) ? freshnessLag : null
           };
         }
@@ -2708,6 +2712,10 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   function timeForHumans(millis) {
     if(!millis) {
       return null;
+    }
+    // whole seconds below, so anything shorter would read as nothing at all
+    if (millis < 1000) {
+      return "< 1s";
     }
     try {
       var seconds = millis / 1000;
@@ -2730,15 +2738,92 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     }
   }
 
+  // up to date only when the gap is 0; any lag at all is behind, a sub-second one reading "< 1s"
+  function isBehind(freshnessLag) {
+    return typeof freshnessLag === "number" && freshnessLag > 0;
+  }
+
   // how stale a collection's data is, as opposed to timeLag, which estimates how long a backlog will take to drain
   function freshnessForHumans(millis) {
     if (millis === null || millis === undefined) {
       return null;
     }
-    if (millis === 0) {
+    if (!isBehind(millis)) {
       return "up to date";
     }
-    return (millis < 1000 ? "< 1s" : timeForHumans(millis)) + " behind";
+    return timeForHumans(millis) + " behind";
+  }
+
+  // a collection counts as taking updates after this many polls in a row that saw some, and as idle
+  // after as many that saw none, so a rate hovering about 0 does not make its icon flicker
+  var FLOW_POLLS = 2;
+
+  // compact, as "53K" or "2.5M"; for counts and rates alike
+  function numberForHumans(perSecond) {
+    var units = [[1e9, "G"], [1e6, "M"], [1e3, "K"]];
+    for (var i = 0; i < units.length; i++) {
+      if (perSecond >= units[i][0]) {
+        var n = perSecond / units[i][0];
+        return (n >= 10 ? Math.round(n) : Math.round(n * 10) / 10) + units[i][1];
+      }
+    }
+    return String(Math.round(perSecond));
+  }
+
+  // rate is null when the server did not report one, which changes nothing
+  function updateIngestActivity(shadow, rate) {
+    if (rate === null || rate === undefined) {
+      return;
+    }
+    var streak = shadow.flowStreak || 0;
+    streak = rate > 0 ? Math.min(Math.max(streak, 0) + 1, FLOW_POLLS)
+                      : Math.max(Math.min(streak, 0) - 1, -FLOW_POLLS);
+    shadow.flowStreak = streak;
+    if (streak === FLOW_POLLS) {
+      shadow.flowing = true;
+    } else if (streak === -FLOW_POLLS || shadow.flowing === undefined) {
+      shadow.flowing = false;
+    }
+    shadow.flowRate = numberForHumans(rate) + " items/sec";
+    // the status line follows the icon, so the two never disagree while it settles
+    shadow.flowStatus = shadow.flowing ? shadow.flowRate : "idle";
+  }
+
+  function stopIngestActivity(shadow) {
+    shadow.flowing = false;
+    shadow.flowStreak = 0;
+    shadow.flowRate = null;
+    // the warning already says it is not ingesting
+    shadow.flowStatus = null;
+  }
+
+  // A collection's status, shown on its own line in the tree after its name, as one string so the row
+  // binds a single value: whatever is under way, its lag, then its rate. A collection that is up to
+  // date and not taking updates has nothing worth a word, so shows only its name.
+  function updateStatusText(shadow) {
+    var parts = [];
+    if (shadow.LinkName && !shadow.external && shadow.remaining === cwQueryService.datasetDisconnectedState) {
+      shadow.statusText = "not ingesting";
+      return;
+    }
+    if (shadow.progress >= 0 && shadow.remaining > 0) {
+      parts.push("progress " + shadow.progress + "%");
+    }
+    if (shadow.itemsRemaining > 0) {
+      parts.push(numberForHumans(shadow.itemsRemaining) + " item" + (shadow.itemsRemaining > 1 ? "s" : "") +
+          " remaining");
+    }
+    if (shadow.timeLag) {
+      parts.push(shadow.timeLag + " est. time remaining");
+    }
+    var settled = !parts.length && shadow.freshness === "up to date" && !shadow.flowing;
+    if (shadow.freshness) {
+      parts.push(shadow.freshness);
+    }
+    if (shadow.flowStatus) {
+      parts.push(shadow.flowStatus);
+    }
+    shadow.statusText = settled ? null : (parts.join(" | ") || null);
   }
 
   function linkFreshnessKey(linkName, dataverseName) {
@@ -2752,10 +2837,14 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     }
     summary.known++;
     summary.worstLag = Math.max(summary.worstLag, freshnessLag);
-    if (freshnessLag > 0) {
+    if (isBehind(freshnessLag)) {
       summary.behind++;
     }
     summary.worst = freshnessForHumans(summary.worstLag);
+    // the roll-up's one line, bound as a single value
+    summary.text = summary.behind > 0
+        ? "worst " + summary.worst + " | " + summary.behind + " of " + summary.known + " collections behind"
+        : "collections up to date";
   }
 
   /**
@@ -2778,15 +2867,20 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       var shadow = cwQueryService.shadows[i];
       if (!shadow.external && (!covers || covers(shadow))) {
         var collectionStats = shadowStats(shadowingStats, shadow);
+        // absent from a full answer, a collection's ingestion is not known yet, newly created say,
+        // unless its link is down, which the warning shows
+        shadow.statusKnown = collectionStats != null;
         if (collectionStats != null && !collectionStats.notIngesting) {
           shadow.progress = collectionStats.progress;
           shadow.timeLag = collectionStats.timeLag;
           shadow.freshnessLag = collectionStats.freshnessLag;
           shadow.freshness = freshnessForHumans(collectionStats.freshnessLag);
           shadow.itemsRemaining = collectionStats.itemsRemaining;
+          updateIngestActivity(shadow, collectionStats.rate);
           shadow.remaining = shadow.progress === 100 ? 0 : 1;
           if (shadow.link)
             shadow.link.remaining = shadow.remaining;
+          updateStatusText(shadow);
           continue;
         }
         // the server stops reporting a lag while the link is down, so neither is shown
@@ -2794,6 +2888,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
         shadow.freshness = null;
         shadow.itemsRemaining = null;
         shadow.remaining = cwQueryService.datasetDisconnectedState;
+        stopIngestActivity(shadow);
         var globalLinks = collectionStats ? null : cwQueryService.global_links;
         if (globalLinks) {
           for (var j = 0; j < globalLinks.length; j++) {
@@ -2812,13 +2907,32 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
           shadow.link.itemsQueued = 0;
           shadow.link.mutationsPerSecond = 0;
         }
+        updateStatusText(shadow);
       }
     }
     updateLinkFreshness();
   }
 
-  // over every collection, not only those the last response covered, so a link's roll-up never
-  // shrinks to whatever subset a filtered or worst=N poll fetched
+  // Between full answers, only whether a collection is taking updates moves: its status, lag and
+  // progress stay as the snapshot has them, so nothing else on screen goes out of step with them.
+  // One the filter covers but the answer leaves out has stopped, and the next full answer says why.
+  function updateDatasetActivity(shadowingStats, covers) {
+    for (var i = 0; i < cwQueryService.shadows.length; i++) {
+      var shadow = cwQueryService.shadows[i];
+      if (shadow.external || !covers(shadow) || shadow.remaining === cwQueryService.datasetDisconnectedState) {
+        continue;
+      }
+      var collectionStats = shadowStats(shadowingStats, shadow);
+      if (collectionStats != null && !collectionStats.notIngesting) {
+        updateIngestActivity(shadow, collectionStats.rate);
+      } else {
+        stopIngestActivity(shadow);
+      }
+      updateStatusText(shadow);
+    }
+  }
+
+  // over every collection of the snapshot
   function updateLinkFreshness() {
     let linkFreshness = {};
     for (var i = 0; i < cwQueryService.shadows.length; i++) {

@@ -100,6 +100,21 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     qc.getLinkFreshness = cwQueryService.getLinkFreshness;
     // the last figures stay on screen while they are out of date, but greyed out (MB-75896)
     var dimmedStyle = {opacity: 0.5}, normalStyle = {};
+    // a collection's icon pulses while it takes updates, unless the figures saying so are stale or
+    // failing, and never over the warning of a collection that is not ingesting
+    // no full answer has said anything of this collection yet: before the first, or newly created.
+    // A collection on a link that is down has its warning instead; and with no ingestion status to
+    // see at all, nothing is waiting on one.
+    qc.isStatusUnknown = function (shadow) {
+      return !!shadow.LinkName && !shadow.external && shadow.statusKnown !== true &&
+          shadow.remaining !== cwQueryService.datasetDisconnectedState &&
+          qc.validated.canAccessStats() && !cwQueryService.ingestionStatus.forbidden;
+    };
+    qc.isIngesting = function (shadow) {
+      var status = cwQueryService.ingestionStatus;
+      return shadow.flowing === true && !status.stale && !status.error &&
+          shadow.remaining !== cwQueryService.datasetDisconnectedState;
+    };
     qc.ingestionStatusStyle = function () {
       var status = cwQueryService.ingestionStatus;
       return status && (status.stale || status.error) ? dimmedStyle : normalStyle;

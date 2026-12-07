@@ -7,6 +7,26 @@ file, in accordance with the Business Source License, use of this software will
 be governed by the Apache License, Version 2.0, included in the file
 licenses/APL2.txt.
 -->
+<style>
+/* a collection taking updates; only opacity is animated, which the browser composites off the main thread */
+.icon.ingest-flowing {
+  animation: cw-ingest-pulse 1.8s ease-in-out infinite;
+}
+@keyframes cw-ingest-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+/* no ingestion status yet: muted as stale figures are */
+.icon.ingest-unknown {
+  opacity: 0.5;
+}
+@media (prefers-reduced-motion: reduce) {
+  .icon.ingest-flowing {
+    animation: none;
+    color: #2ca01c;
+  }
+}
+</style>
 
 <div ng-show="qc.validated.valid()" class="wb-wrapper">
   <mn-element-cargo depot="actions" ng-if="qc.validated.valid()">
@@ -406,16 +426,12 @@ licenses/APL2.txt.
                 </a>
               </div>
               <div ng-show="qc.getLinkFreshness(link)" ng-style="qc.ingestionStatusStyle()"
-                   class="text-smaller grayblack-3 margin-left-1 margin-right-half"
-                   uib-tooltip-html="qc.freshnessTooltip"
+                   class="text-smaller grayblack-3 margin-left-1 margin-right-half ellipsis"
+                   uib-tooltip-html="qc.getLinkFreshness(link).text + '<br>' + qc.freshnessTooltip"
                    tooltip-placement="auto top"
                    tooltip-append-to-body="true"
                    tooltip-trigger="mouseenter">
-                <span ng-show="qc.getLinkFreshness(link).behind > 0">
-                  worst {{qc.getLinkFreshness(link).worst}} |
-                  {{qc.getLinkFreshness(link).behind}} of {{qc.getLinkFreshness(link).known}} collections behind
-                </span>
-                <span ng-show="qc.getLinkFreshness(link).behind === 0">collections up to date</span>
+                   {{qc.getLinkFreshness(link).text}}
               </div>
             </div>
           </section>
@@ -551,7 +567,7 @@ licenses/APL2.txt.
                         <span
                            class="icon fa-database text-smaller grayblue-2 margin-right-quarter"
                            ng-if="shadow.LinkName && !shadow.external"
-                           ng-class="{warning : shadow.LinkName && shadow.remaining === qc.datasetDisconnectedState}"></span>
+                           ng-class="{warning : shadow.LinkName && shadow.remaining === qc.datasetDisconnectedState, 'ingest-flowing' : qc.isIngesting(shadow), 'ingest-unknown' : qc.isStatusUnknown(shadow)}"></span>
                         <span
                             class="icon fa-external-link text-smaller grayblue-2 margin-right-quarter"
                             ng-if="shadow.LinkName && shadow.external"></span>
@@ -564,12 +580,14 @@ licenses/APL2.txt.
                             class="icon fa-bar-chart text-smaller grayblue-2 margin-left-quarter"
                             ng-if="shadow.hasStatistics"
                             title="Analyzed (sample collected)"></span>
+                        <em class="text-smaller margin-left-half cbas-collection-status" ng-show="shadow.statusText"
+                            ng-style="qc.ingestionStatusStyle()">{{shadow.statusText}}</em>
                       </div>
                     </div>
     <!-- expando section for details on each dataset -------------------------- -->
                     <div class="margin-bottom-half margin-left-3 text-smallish" ng-show="shadow.expanded">
-                       <p ng-show="!shadow.external" class="margin-bottom-half" title="source collection and filter">
-                        {{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
+                       <p ng-show="!shadow.external" class="margin-bottom-half" title="link, source collection and filter">
+                        <span ng-if="shadow.LinkName" class="cbas-source-link">{{shadow.LinkName}} &rarr; </span>{{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
                         <span ng-show="shadow.filter">|</span> {{shadow.filter}}
                          <span ng-if="shadow.external" class="label neutral margin-right-quarter">
                     {{shadow.bucketName}}
@@ -599,43 +617,6 @@ licenses/APL2.txt.
                           drop collection
                         </a>
                       </p>
-                    </div>
-                    <div class="margin-left-3 margin-bottom-half"
-                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
-                      <em class="text-smaller">
-                        <span
-                              tooltip-placement="auto bottom"
-                              tooltip-append-to-body="true"
-                              tooltip-trigger="mouseenter">
-                          <span ng-show="shadow.mutationsPerSecond > 0">
-                            {{shadow.mutationsPerSecond | humanNumber}} mutations/sec
-                          </span>
-                          <span ng-show="shadow.seqnoLag > 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0"> | </span>
-                            {{shadow.seqnoLag | humanNumber}} seqno lag
-                          </span>
-                          <span ng-show="shadow.progress >= 0 && shadow.remaining > 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag > 0"> | </span>
-                            progress {{shadow.progress}}%
-                          </span>
-                          <span ng-show="shadow.itemsRemaining > 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag > 0 || shadow.progress >= 0"> | </span>
-                            {{shadow.itemsRemaining | humanNumber}} item<span ng-show="shadow.itemsRemaining > 1">s</span> remaining
-                          </span>
-                          <span ng-show="shadow.timeLag">
-                            <span ng-show="shadow.remaining > 0 || shadow.mutationsPerSecond > 0 || shadow.seqnoLag > 0"> | </span>
-                            {{shadow.timeLag}} est. time remaining
-                          </span>
-                          <span ng-show="shadow.freshness"
-                                uib-tooltip-html="qc.freshnessTooltip"
-                                tooltip-placement="auto bottom"
-                                tooltip-append-to-body="true"
-                                tooltip-trigger="mouseenter">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag"> | </span>
-                            {{shadow.freshness}}
-                          </span>
-                        </span>
-                      </em>
                     </div>
                   </div>
                 </div>
@@ -729,16 +710,12 @@ licenses/APL2.txt.
                   </a>
                 </div>
                 <div ng-show="qc.getLinkFreshness(link,dataverse)" ng-style="qc.ingestionStatusStyle()"
-                     class="text-smaller grayblack-3 margin-left-1 margin-right-half"
-                     uib-tooltip-html="qc.freshnessTooltip"
+                     class="text-smaller grayblack-3 margin-left-1 margin-right-half ellipsis"
+                     uib-tooltip-html="qc.getLinkFreshness(link,dataverse).text + '<br>' + qc.freshnessTooltip"
                      tooltip-placement="auto top"
                      tooltip-append-to-body="true"
                      tooltip-trigger="mouseenter">
-                  <span ng-show="qc.getLinkFreshness(link,dataverse).behind > 0">
-                    worst {{qc.getLinkFreshness(link,dataverse).worst}} |
-                    {{qc.getLinkFreshness(link,dataverse).behind}} of {{qc.getLinkFreshness(link,dataverse).known}} collections behind
-                  </span>
-                  <span ng-show="qc.getLinkFreshness(link,dataverse).behind === 0">collections up to date</span>
+                     {{qc.getLinkFreshness(link,dataverse).text}}
                 </div>
                 <div ng-repeat="shadow in qc.getDatasetsInLink(dataverse,link)">
                   <div ng-init="shadow.expanded = false">
@@ -750,15 +727,17 @@ licenses/APL2.txt.
                          ng-click="shadow.expanded = !shadow.expanded">
                         <span
                            class="icon fa-database text-smaller grayblue-2 margin-right-quarter"
-                           ng-class="{warning : shadow.remaining === qc.datasetDisconnectedState}"></span>
+                           ng-class="{warning : shadow.remaining === qc.datasetDisconnectedState, 'ingest-flowing' : qc.isIngesting(shadow), 'ingest-unknown' : qc.isStatusUnknown(shadow)}"></span>
                         {{shadow.id}}
+                        <em class="text-smaller margin-left-half cbas-collection-status" ng-show="shadow.statusText"
+                            ng-style="qc.ingestionStatusStyle()">{{shadow.statusText}}</em>
                       </div>
 
                     </div>
   <!-- expando section for details on each dataset -------------------------- -->
                     <div class="margin-bottom-half margin-left-3 text-smallish" ng-show="shadow.expanded">
-                       <p ng-show="!shadow.external" class="margin-bottom-half" title="source collection and filter">
-                        {{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
+                       <p ng-show="!shadow.external" class="margin-bottom-half" title="link, source collection and filter">
+                        <span ng-if="shadow.LinkName" class="cbas-source-link">{{shadow.LinkName}} &rarr; </span>{{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
                         <span ng-show="shadow.filter">|</span> {{shadow.filter}}
                       </p>
                       <p ng-show="shadow.external" class="margin-bottom-half">
@@ -786,43 +765,6 @@ licenses/APL2.txt.
                         </a>
                       </p>
                     </div>
-                    <div class="margin-left-3 margin-bottom-half"
-                         ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
-                      <em class="text-smaller">
-                        <span
-                              tooltip-placement="auto bottom"
-                              tooltip-append-to-body="true"
-                              tooltip-trigger="mouseenter">
-                          <span ng-show="shadow.mutationsPerSecond > 0">
-                            {{shadow.mutationsPerSecond | humanNumber}} mutations/sec
-                          </span>
-                          <span ng-show="shadow.seqnoLag >= 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0"> | </span>
-                            {{shadow.seqnoLag | humanNumber}} seqno lag
-                          </span>
-                          <span ng-show="shadow.progress >= 0 && shadow.remaining > 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0"> | </span>
-                            progress {{shadow.progress}}%
-                          </span>
-                          <span ng-show="shadow.itemsRemaining > 0">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.progress >= 0"> | </span>
-                            {{shadow.itemsRemaining | humanNumber}} item<span ng-show="shadow.itemsRemaining > 1">s</span> remaining
-                          </span>
-                          <span ng-show="shadow.timeLag">
-                            <span ng-show="shadow.remaining > 0 || shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0"> | </span>
-                            {{shadow.timeLag}} est. time remaining
-                          </span>
-                          <span ng-show="shadow.freshness"
-                                uib-tooltip-html="qc.freshnessTooltip"
-                                tooltip-placement="auto bottom"
-                                tooltip-append-to-body="true"
-                                tooltip-trigger="mouseenter">
-                            <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag"> | </span>
-                            {{shadow.freshness}}
-                          </span>
-                        </span>
-                      </em>
-                    </div>
                   </div>
                 </div>
               </div>
@@ -835,14 +777,16 @@ licenses/APL2.txt.
                             ng-click="shadow.expanded = !shadow.expanded">
                       <span
                               class="icon fa-database text-smaller grayblue-2 margin-right-quarter"
-                              ng-class="{warning : shadow.remaining === qc.datasetDisconnectedState}"></span>
+                              ng-class="{warning : shadow.remaining === qc.datasetDisconnectedState, 'ingest-flowing' : qc.isIngesting(shadow), 'ingest-unknown' : qc.isStatusUnknown(shadow)}"></span>
                       {{shadow.id}}
+                      <em class="text-smaller margin-left-half cbas-collection-status" ng-show="shadow.statusText"
+                          ng-style="qc.ingestionStatusStyle()">{{shadow.statusText}}</em>
                     </div>
                   </div>
                   <!-- expando section for details on each dataset -------------------------- -->
                   <div class="margin-bottom-half margin-left-3 text-smallish" ng-show="shadow.expanded">
-                    <p ng-show="!shadow.external" class="margin-bottom-half" title="source collection and filter">
-                      {{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
+                    <p ng-show="!shadow.external" class="margin-bottom-half" title="link, source collection and filter">
+                      <span ng-if="shadow.LinkName" class="cbas-source-link">{{shadow.LinkName}} &rarr; </span>{{shadow.bucketName}}<span ng-if="shadow.scopeName && shadow.collectionName">.{{shadow.scopeName}}.{{shadow.collectionName}}</span>
                       <span ng-show="shadow.filter">|</span> {{shadow.filter}}
                     </p>
                     <p ng-show="shadow.external" class="margin-bottom-half">
@@ -869,43 +813,6 @@ licenses/APL2.txt.
                         drop analytics collection
                       </a>
                     </p>
-                  </div>
-                  <div class="margin-left-3 margin-bottom-half"
-                       ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag || shadow.freshness" ng-style="qc.ingestionStatusStyle()">
-                    <em class="text-smaller">
-                      <span
-                            tooltip-placement="auto bottom"
-                            tooltip-append-to-body="true"
-                            tooltip-trigger="mouseenter">
-                        <span ng-show="shadow.mutationsPerSecond > 0">
-                          {{shadow.mutationsPerSecond | humanNumber}} mutations/sec
-                        </span>
-                        <span ng-show="shadow.seqnoLag >= 0">
-                          <span ng-show="shadow.mutationsPerSecond > 0"> | </span>
-                          {{shadow.seqnoLag | humanNumber}} seqno lag
-                        </span>
-                        <span ng-show="shadow.progress >= 0 && shadow.remaining > 0">
-                          <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0"> | </span>
-                          progress {{shadow.progress}}%
-                        </span>
-                        <span ng-show="shadow.itemsRemaining > 0">
-                          <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.progress >= 0"> | </span>
-                          {{shadow.itemsRemaining | humanNumber}} item<span ng-show="shadow.itemsRemaining > 1">s</span> remaining
-                        </span>
-                        <span ng-show="shadow.timeLag">
-                          <span ng-show="shadow.remaining > 0 || shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0"> | </span>
-                          {{shadow.timeLag}} est. time remaining
-                        </span>
-                        <span ng-show="shadow.freshness"
-                              uib-tooltip-html="qc.freshnessTooltip"
-                              tooltip-placement="auto bottom"
-                              tooltip-append-to-body="true"
-                              tooltip-trigger="mouseenter">
-                          <span ng-show="shadow.mutationsPerSecond > 0 || shadow.seqnoLag >= 0 || shadow.remaining > 0 || shadow.timeLag"> | </span>
-                          {{shadow.freshness}}
-                        </span>
-                      </span>
-                    </em>
                   </div>
                 </div>
               </div>
