@@ -77,6 +77,18 @@ function getCwConstantsService() {
   cwConstantsService.vendedCredentialsCatalogSources =
     ["REST", "NESSIE_REST", "AWS_GLUE_REST", "S3_TABLES", "BIGLAKE_METASTORE"];
 
+  // The link type each Iceberg catalog source is reached through, as Metadata.Link spells it. A catalog
+  // source missing from here is offered no links at all, rather than every one.
+  cwConstantsService.icebergCatalogSourceLinkTypes = {
+    AWS_GLUE: "S3",
+    AWS_GLUE_REST: "S3",
+    S3_TABLES: "S3",
+    BIGLAKE_METASTORE: "GCS",
+    REST: "HTTP",
+    NESSIE: "HTTP",
+    NESSIE_REST: "HTTP"
+  };
+
   // should we get passwords from the Couchbase server?
   cwConstantsService.getCouchbaseBucketPasswords = false;
 

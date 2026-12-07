@@ -1906,8 +1906,22 @@ function createNewCollection(database, dataverse) {
       };
       createNewCatalogDialogScope.errors = [];
 
+      // Each source is reached through one type of link, and the server refuses any other, so offer only
+      // links of that type; until a source is chosen there is nothing to offer.
       createNewCatalogDialogScope.getAvailableLinks = function() {
-        return (cwQueryService.global_links || []).map(link => link.LinkName);
+        var linkType = cwConstantsService.icebergCatalogSourceLinkTypes[
+          createNewCatalogDialogScope.options.catalog_source];
+        if (!linkType) {
+          return [];
+        }
+        return (cwQueryService.global_links || [])
+          .filter(link => (link.extLinkType || "").toUpperCase() === linkType)
+          .map(link => link.LinkName);
+      };
+
+      createNewCatalogDialogScope.getRequiredLinkType = function() {
+        return cwConstantsService.icebergCatalogSourceLinkTypes[
+          createNewCatalogDialogScope.options.catalog_source] || "";
       };
 
       // Read through rather than copying: the list is fetched asynchronously and the service replaces the
@@ -1958,6 +1972,12 @@ function createNewCollection(database, dataverse) {
         // Only S3_TABLES offers "s3tables"; carrying that choice to a source whose select has only
         // "glue" would leave the model matching no option, i.e. the blank placeholder again.
         createNewCatalogDialogScope.options.catalog_params.sigv4SigningName = "glue";
+        // A link chosen for the previous source may be of the wrong type for this one; left selected, it
+        // would be hidden from the list yet still sent.
+        if (createNewCatalogDialogScope.getAvailableLinks()
+              .indexOf(createNewCatalogDialogScope.options.catalog_link) < 0) {
+          createNewCatalogDialogScope.options.catalog_link = "";
+        }
       });
 
       createNewCatalogDialogScope.addAdditionalParam = function() {

@@ -61,10 +61,14 @@ licenses/APL2.txt.
       <!-- Link Selection -->
       <div class="formrow">
         <label for="catalog_link">Link</label>
-        <select id="catalog_link" ng-model="options.catalog_link" required>
-          <option value="">-- Select Link --</option>
+        <select id="catalog_link" ng-model="options.catalog_link" ng-disabled="!getRequiredLinkType()" required>
+          <option value="">{{getRequiredLinkType() ? "-- Select " + getRequiredLinkType() + " Link --" : "-- Select Source First --"}}</option>
           <option ng-repeat="link in getAvailableLinks()" value="{{link}}">{{link}}</option>
         </select>
+        <p class="text-smaller grayblack-3"
+           ng-if="getRequiredLinkType() && !getAvailableLinks().length">
+          No {{getRequiredLinkType()}} links exist, and this source needs one. Create one first.
+        </p>
       </div>
 
       <!-- REST Parameters -->
