@@ -18,6 +18,10 @@ licenses/APL2.txt.
     {{functionsCtl.error}}
   </div>
 
+  <div class="alert alert-warning margin-bottom-1" ng-if="functionsCtl.unsupported">
+    External HTTP functions are not available until every node runs 3.1 and the upgrade has completed.
+  </div>
+
   <div class="alert alert-warning margin-bottom-1" ng-if="functionsCtl.isDisabled()">
     External HTTP functions are switched off. Creating one, and running a query that calls one, fails with
     "External HTTP functions are disabled". To allow them, select Enable external HTTP functions and save.

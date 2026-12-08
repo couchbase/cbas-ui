@@ -70,6 +70,7 @@ function cwSettingsController($http) {
   functionsCtl.settings = SETTINGS;
   functionsCtl.values = null;
   functionsCtl.error = null;
+  functionsCtl.unsupported = false;
 
   functionsCtl.hasChanges = hasChanges;
   functionsCtl.isDisabled = isDisabled;
@@ -79,6 +80,13 @@ function cwSettingsController($http) {
 
   function load() {
     return $http.get(CONFIG_URL).then(function (resp) {
+      // Until a rolling upgrade completes, even a 3.1 node runs the older release's service, which
+      // has none of these options and refuses them; offering the form then would only fail on save.
+      functionsCtl.unsupported = !resp.data || !(ENABLED in resp.data);
+      if (functionsCtl.unsupported) {
+        functionsCtl.values = null;
+        return;
+      }
       SETTINGS.forEach(function (setting) {
         var value = resp.data[setting.name];
         // a size loads as a number but its text box gives back a string, so a

@@ -360,7 +360,8 @@ licenses/APL2.txt.
           <span class="ellipsis margin-right-half" title="{{row.name}} (link {{row.link}})">{{row.name}}</span>
           <span class="nowrap grayblack-3">{{row.freshness}}</span>
         </div>
-        <div ng-show="!qc.qqs.furthestBehind.length" class="grayblack-3">no collection is behind</div>
+        <div ng-show="!qc.qqs.furthestBehind.length && qc.qqs.freshnessKnown" class="grayblack-3">no collection is behind</div>
+        <div ng-show="!qc.qqs.furthestBehind.length && !qc.qqs.freshnessKnown" class="grayblack-3">freshness not reported yet</div>
       </div>
     </div>
     <div ng-if="!qc.isGlobalLinks()" class="row margin-bottom-half">

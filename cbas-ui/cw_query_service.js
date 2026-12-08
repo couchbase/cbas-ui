@@ -212,6 +212,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.getLinkFreshness = getLinkFreshness;
   cwQueryService.applyShadowingStats = applyShadowingStats;
   cwQueryService.furthestBehind = null;
+  cwQueryService.freshnessKnown = true;
   cwQueryService.furthestBehindChoices = [0, 5, 10, 25];
   cwQueryService.setFurthestBehind = setFurthestBehind;
   // what the workbench knows about the ingestion status request itself (MB-75896)
@@ -2588,7 +2589,14 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       return;
     }
     var shadowsByName = _.keyBy(cwQueryService.shadows, "datasetFullyQualifiedName");
-    cwQueryService.furthestBehind = Object.keys(collectionsStats)
+    // A service older than MB-75322 reports no freshness at all - a 3.1 node still runs the older
+    // release's service until a rolling upgrade completes - so an empty list would claim that no
+    // collection is behind when nothing was measured. Say so only when some lag is known.
+    var keys = Object.keys(collectionsStats);
+    cwQueryService.freshnessKnown = !keys.length || keys.some(function (key) {
+      return typeof collectionsStats[key].freshnessLag === "number";
+    });
+    cwQueryService.furthestBehind = keys
       .filter(function (key) { return isBehind(collectionsStats[key].freshnessLag); })
       .map(function (key) {
         var stats = collectionsStats[key];
