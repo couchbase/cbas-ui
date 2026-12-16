@@ -2400,7 +2400,9 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   // comes from: each collection's status, lag and progress, each link's roll-up and the
   // furthest-behind list, all replaced together, so no two of them ever show different moments
   // (MB-76050). In between, a filtered request for the collections the user has opened refreshes
-  // only how fast they are taking updates, which no other panel shows.
+  // only how fast they are taking updates, which no other panel shows. The full request asks for
+  // the sparse form (MB-76047), which lists only the collections that are not caught up, so that
+  // its size does not grow with the catalogue; a server without it answers in full.
   var FULL_STATUS_INTERVAL = 30000;
   var lastFullStatus = 0;
   // the collections of the last full answer, which the furthest-behind list is ranked from
@@ -2483,7 +2485,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     state.error = null;
     state.forbidden = false;
     // the figures on screen are the last full answer's, so only a full answer dates them
-    if (!_.isEmpty(view.params)) {
+    if (view.filter) {
       return;
     }
     state.stale = status.stale;
@@ -2529,7 +2531,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
 
   function chooseStatusView(force) {
     if (force || Date.now() - lastFullStatus >= FULL_STATUS_INTERVAL) {
-      return {kind: "full", params: {}};
+      return {kind: "full", params: {sparse: "true"}};
     }
     return openedCollectionsView();
   }
@@ -2569,13 +2571,13 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   // a full answer replaces the whole snapshot at once; a filtered one only the rates of what it covers
   function applyStatusView(view, statsJson) {
     var collectionsStats = extractShadowingStats(statsJson);
-    if (!_.isEmpty(view.params)) {
+    if (view.filter) {
       updateDatasetActivity(collectionsStats, function (shadow) {
         return inStatusView(view, shadow);
       });
       return;
     }
-    updateDatasetShadowingProgress(collectionsStats);
+    updateDatasetShadowingProgress(collectionsStats, undefined, extractLinkDefaults(statsJson));
     updateFurthestBehind(collectionsStats);
     lastFullStats = collectionsStats;
     lastFullStatus = Date.now();
@@ -2629,7 +2631,36 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   }
 
   function applyShadowingStats(statsJson) {
-    updateDatasetShadowingProgress(extractShadowingStats(statsJson));
+    updateDatasetShadowingProgress(extractShadowingStats(statsJson), undefined,
+        extractLinkDefaults(statsJson));
+  }
+
+  // A sparse answer (MB-76047) lists only the collections that are not caught up, and gives each
+  // link a default, with a count, standing for the rest of its collections: one it leaves out is
+  // caught up, not unknown. The answer says it is sparse by carrying the default, whatever was
+  // asked, so a server that ignores the parameter is read as before. A link whose count is 0 stands
+  // for no collection, so one it leaves out is still unknown. Keyed by link name; null when dense.
+  function extractLinkDefaults(statsJson) {
+    var defaults = null;
+    var links = (statsJson && Array.isArray(statsJson.links)) ? statsJson.links : [];
+    links.forEach(function (link) {
+      var dflt = link && link["default"];
+      if (!dflt || typeof dflt !== "object" || !(dflt.count > 0)) {
+        return;
+      }
+      defaults = defaults || {};
+      defaults[link.name] = {
+        link: link.name,
+        progress: round((typeof dflt.progress === "number" ? dflt.progress : 1) * 100, 1),
+        timeLag: null,
+        itemsRemaining: null,
+        rate: (typeof dflt.mutationsPerSecond === "number" && dflt.mutationsPerSecond >= 0)
+            ? dflt.mutationsPerSecond : 0,
+        freshnessLag: (typeof dflt.freshnessLag === "number" && dflt.freshnessLag >= 0)
+            ? dflt.freshnessLag : 0
+      };
+    });
+    return defaults;
   }
 
   function extractShadowingStats(statsJson) {
@@ -2869,12 +2900,16 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   }
 
   // covers says which collections the response speaks for; one it covers but does not list is not
-  // ingesting, while one outside it keeps what an earlier response said
-  function updateDatasetShadowingProgress(shadowingStats, covers) {
+  // ingesting, while one outside it keeps what an earlier response said. With linkDefaults, from a
+  // sparse answer, one its link's default stands for is caught up instead.
+  function updateDatasetShadowingProgress(shadowingStats, covers, linkDefaults) {
     for (var i = 0; i < cwQueryService.shadows.length; i++) {
       var shadow = cwQueryService.shadows[i];
       if (!shadow.external && (!covers || covers(shadow))) {
         var collectionStats = shadowStats(shadowingStats, shadow);
+        if (collectionStats == null && linkDefaults && linkDefaults.hasOwnProperty(shadow.LinkName)) {
+          collectionStats = linkDefaults[shadow.LinkName];
+        }
         // absent from a full answer, a collection's ingestion is not known yet, newly created say,
         // unless its link is down, which the warning shows
         shadow.statusKnown = collectionStats != null;
