@@ -178,6 +178,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.fetchIcebergNamespaces = fetchIcebergNamespaces;
   cwQueryService.fetchIcebergTables = fetchIcebergTables;
   cwQueryService.editLink = editLink;
+  cwQueryService.testLink = testLink;
   cwQueryService.getAwsSupportedRegions = getAwsSupportedRegions;
   cwQueryService.getCachedLinkInfo = getCachedLinkInfo;
   cwQueryService.convertAPIdataToDialogScope = convertAPIdataToDialogScope;
@@ -3527,6 +3528,25 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       data: convertDialogScopeToAPIdata(linkDialogScope),
     };
     return $http(request);
+  }
+
+  // Asks the server to try the link as the dialog has it, without saving it. The request is the one Save would
+  // send, so what is tested is what would be saved.
+  function testLink(linkDialogScope, test) {
+    var data = convertDialogScopeToAPIdata(linkDialogScope);
+    data.validateOnly = true;
+    if (test && test.target) {
+      data.testTarget = test.target;
+      if (test.path)
+        data.testPath = test.path;
+      if (test.write)
+        data.testWrite = true;
+    }
+    return $http({
+      url: "/_p/cbas/api/v1/link/" + encodeURIComponent(linkDialogScope.link_name),
+      method: linkDialogScope.is_new ? "POST" : "PUT",
+      data: data,
+    });
   }
 
   function fetchIcebergNamespaces(catalogName) {

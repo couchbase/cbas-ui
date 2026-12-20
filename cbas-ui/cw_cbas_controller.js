@@ -1685,6 +1685,58 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       }
     };
 
+    // Only the object stores have something below the link to reach: the others are tested as a whole.
+    var linkTestTargetLabels = {s3: 'Bucket', gcs: 'Bucket', azureblob: 'Container', azuredatalake: 'Container'};
+    var linkTestCheckLabels = {connect: 'Connect', authenticate: 'Authenticate', schemaRegistry: 'Schema registry',
+      read: 'Read', write: 'Write', timeout: 'Time limit'};
+
+    // counts the tests started and retired, so that an answer to a retired one can be told apart
+    var linkTestGeneration = 0;
+
+    function resetLinkTest() {
+      linkTestGeneration++;
+      linkDialogScope.linkTest = {target: '', path: '', write: false, running: false, result: null, error: null};
+    }
+    resetLinkTest();
+
+    linkDialogScope.linkTestTargetLabel = function() {
+      return linkTestTargetLabels[linkDialogScope.options && linkDialogScope.options.link_type];
+    };
+
+    linkDialogScope.linkTestCheckLabel = function(name) {
+      return linkTestCheckLabels[name] || name;
+    };
+
+    // a result describes the form as it was when tested, so any edit retires it, and the test behind it
+    function retireLinkTest() {
+      linkTestGeneration++;
+      linkDialogScope.linkTest.running = false;
+      linkDialogScope.linkTest.result = null;
+      linkDialogScope.linkTest.error = null;
+    }
+
+    linkDialogScope.$watch('options', retireLinkTest, true);
+    linkDialogScope.$watchGroup(['linkTest.target', 'linkTest.path', 'linkTest.write'], retireLinkTest);
+
+    linkDialogScope.testLink = function() {
+      retireLinkTest();
+      var generation = linkTestGeneration;
+      var test = linkDialogScope.linkTest;
+      test.running = true;
+      cwQueryService.testLink(linkDialogScope.options, linkDialogScope.linkTestTargetLabel() ? test : null)
+          .then(function success(resp) {
+            if (generation == linkTestGeneration) {
+              test.running = false;
+              test.result = resp.data;
+            }
+          }, function error(resp) {
+            if (generation == linkTestGeneration) {
+              test.running = false;
+              test.error = errorRespToString(resp, "Could not test the link: ");
+            }
+          });
+    };
+
     linkDialogScope.s3EndpointIsHttp = false;
 
     linkDialogScope.$watch('options.s3_link.endpoint', function(val) {
@@ -1721,6 +1773,7 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       }
       linkDialogScope.options.is_new = true;
       linkDialogScope.errors = []
+      resetLinkTest();
 
       setCouchbaseLinkFunctions(linkDialogScope);
 
@@ -2242,6 +2295,7 @@ function createNewCollection(database, dataverse) {
         linkDialogScope.options.http_link.oauth_client_secret = "";
 
         linkDialogScope.errors = []
+        resetLinkTest();
 
         setCouchbaseLinkFunctions(linkDialogScope);
 
