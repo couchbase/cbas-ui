@@ -655,8 +655,8 @@ licenses/APL2.txt.
             <option value="anonymous">Anonymous (No credentials/authentication)</option>
             <option value="sharedkey">Shared Key</option>
             <option value="sharedaccesssignature">Shared Access Signature</option>
-            <option ng-if="isDeveloperPreview()" value="managedidentity">Managed Identity</option>
-            <option ng-if="isDeveloperPreview()" value="clientsecret">Client Secret</option>
+            <option value="managedidentity">Managed Identity</option>
+            <option value="clientsecret">Client Secret</option>
           </select>
         </div>
         <div ng-if="options.azure_link.auth_type == 'sharedkey'">

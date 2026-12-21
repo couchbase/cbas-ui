@@ -4015,7 +4015,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       } else if (apiData.clientSecret) {
         scope.azure_link.auth_type = "clientsecret";
       } else {
-        scope.azure_link_auth_type = "anonymous";
+        scope.azure_link.auth_type = "anonymous";
       }
 
       scope.azure_link.endpoint = apiData.endpoint;
