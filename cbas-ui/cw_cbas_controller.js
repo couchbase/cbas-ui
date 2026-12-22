@@ -1722,7 +1722,7 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       // targets and paths are what the server listed to choose from; without them the names are typed
       // null rather than '': a picker shows its own "none" choice only for a model that is null
       linkDialogScope.linkTest = {target: null, path: null, write: false, running: false, result: null, error: null,
-        targets: null, paths: null};
+        targets: null, paths: null, inUse: null, from: null};
     }
     resetLinkTest();
 
@@ -1759,7 +1759,34 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       if (linkTestAim !== currentLinkTestAim()) {
         retireLinkTest();
       }
+      // a place typed over is no longer the one taken from a collection
+      var test = linkDialogScope.linkTest;
+      if (test.from && ((test.target || '') !== test.from.target || (test.path || '') !== test.from.path)) {
+        test.from = null;
+      }
     });
+
+    // Where the collections already on a link read from is offered to choose from, never tested unasked: the
+    // test is of what its user names.
+    linkDialogScope.$watch('linkTest.from', function(from, was) {
+      var test = linkDialogScope.linkTest;
+      if (from) {
+        test.target = from.target;
+        test.path = from.path || null;
+      } else if (was && (test.target || '') === was.target && (test.path || '') === was.path) {
+        // choosing none takes back the place that was filled in, but not one typed since
+        test.target = null;
+        test.path = null;
+      }
+    });
+
+    linkDialogScope.linkTestInUseLabel = function(place) {
+      var names = place.collections.slice(0, 2).join(', ');
+      if (place.collections.length > 2) {
+        names += ' and ' + (place.collections.length - 2) + ' more';
+      }
+      return names + ': ' + place.target + (place.path ? '/' + place.path : '');
+    };
 
     // the collections to choose from are those of the bucket chosen
     linkDialogScope.$watch('linkTest.target', function(bucket, was) {
@@ -1790,6 +1817,10 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
           .then(function success(resp) {
             if (listed) {
               test.targets = resp.data.targets || null;
+            }
+            // kept from one test to the next, or the choice made would vanish from under its picker
+            if (resp.data.inUse && !test.inUse) {
+              test.inUse = resp.data.inUse;
             }
             if (generation == linkTestGeneration) {
               test.running = false;

@@ -14,6 +14,17 @@ licenses/APL2.txt.
   </div>
   <form class="forms" name="linkTestForm">
     <div class="panel-content">
+      <!-- only a link that is being edited has collections, so only its test can be aimed where they read -->
+      <div class="formrow" ng-if="linkTest.inUse">
+        <label>Test where a collection on this link reads from</label>
+        <select
+           id="link_test_in_use"
+           ng-model="linkTest.from"
+           ng-options="linkTestInUseLabel(place) for place in linkTest.inUse">
+          <option value="">None: name what to test below</option>
+        </select>
+      </div>
+
       <div class="formrow" ng-if="linkTestTargetLabel()">
         <label class="inline">{{linkTestTargetLabel()}}</label>
         <span class="fa-stack icon-info"
