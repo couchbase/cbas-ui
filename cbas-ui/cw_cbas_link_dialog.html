@@ -1072,55 +1072,8 @@ licenses/APL2.txt.
         </div>
       </div>
 
-      <div class="formrow" ng-if="linkTestTargetLabel()">
-        <label class="inline">Test Connection</label>
-        <span class="fa-stack icon-info"
-           uib-tooltip="{{linkTestTarget().hint}}"
-           tooltip-placement="auto right">
-          <span class="icon fa-circle-thin fa-stack-2x"></span>
-          <span class="icon fa-info fa-stack-1x"></span>
-        </span>
-        <div class="row">
-          <input
-             id="link_test_target"
-             class="margin-right-half"
-             ng-model="linkTest.target"
-             type="text"
-             autocorrect="off"
-             spellcheck="false"
-             autocapitalize="off"
-             placeholder="{{linkTestTargetLabel()}} to test (optional)">
-          <input
-             id="link_test_path"
-             ng-if="linkTestTarget().path"
-             ng-model="linkTest.path"
-             ng-disabled="!linkTest.target"
-             type="text"
-             autocorrect="off"
-             spellcheck="false"
-             autocapitalize="off"
-             placeholder="{{linkTestTarget().path}}">
-        </div>
-        <input type="checkbox" id="link_test_write" ng-if="linkTestTarget().write" ng-model="linkTest.write" ng-disabled="!linkTest.target">
-        <label for="link_test_write" class="margin-top-half" ng-if="linkTestTarget().write">{{linkTestTarget().write}}</label>
-      </div>
-
-      <div id="link_test_result" class="formrow" ng-if="linkTest.running || linkTest.result || linkTest.error">
-        <div ng-if="linkTest.running">Testing the connection...</div>
-        <div ng-if="linkTest.error" class="error error-form" style="word-break: break-word">{{linkTest.error}}</div>
-        <div ng-if="linkTest.result">
-          <div ng-switch="linkTest.result.status">
-            <strong ng-switch-when="success">Connection test passed</strong>
-            <strong ng-switch-when="failure" class="error">Connection test failed</strong>
-            <strong ng-switch-default class="orange-3">Connection test was inconclusive</strong>
-          </div>
-          <div ng-repeat="check in linkTest.result.checks" class="text-small" style="word-break: break-word"
-               ng-class="{error: check.status == 'failed', 'orange-3': check.status == 'inconclusive'}">
-            <span class="icon" ng-class="{'fa-check': check.status == 'ok', 'fa-times': check.status == 'failed',
-                'fa-warning': check.status == 'inconclusive', 'fa-minus': check.status == 'skipped'}"></span>
-            {{linkTestCheckLabel(check.name)}}: {{check.msg}}
-          </div>
-        </div>
+      <div class="formrow">
+        <button id="link_test_button" type="button" class="outline" ng-disabled="linkForm.$invalid" ng-click="openLinkTest()">Test Connection</button>
       </div>
     </div>
 
@@ -1128,7 +1081,6 @@ licenses/APL2.txt.
       <a  ng-if="options.is_new" ng-click="$dismiss('cancel')">Cancel</a>
       <button ng-if="!options.is_new" class="outline" ng-click="$close('drop')">Drop Link</button>
       <button ng-if="!options.is_new" class="outline"  ng-click="$dismiss('cancel')">Discard Changes</button>
-      <button id="link_test_button" type="button" class="outline" ng-disabled="linkForm.$invalid || linkTest.running" ng-click="testLink()">Test Connection</button>
       <button ng-disabled="linkForm.$invalid" type="submit" ng-click="submitLink()">Save</button>
     </div>
   </form>

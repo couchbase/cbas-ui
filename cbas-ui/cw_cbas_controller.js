@@ -19,6 +19,7 @@ import cwFileDialogTemplate from "./cw_file_dialog.html";
 import cwUnifiedFileDialogTemplate from "./cw_unified_file_dialog.html";
 import cwHistoryDialogTemplate from "./cw_history_dialog.html";
 import cwCbasLinkDialogTemplate from "./cw_cbas_link_dialog.html";
+import cwCbasLinkTestDialogTemplate from "./cw_cbas_link_test_dialog.html";
 import cwCbasMapCollectionsDialogTemplate from "./cw_cbas_map_collections_dialog.html";
 import cwCbasDatasetDialogTemplate from "./cw_cbas_dataset_dialog.html";
 import cwCbasDatabaseDialogTemplate from "./cw_cbas_database_dialog.html";
@@ -1687,7 +1688,7 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
 
     // Only the object stores have something below the link to reach: the others are tested as a whole.
     function storeTestTarget(label) {
-      return {label: label, path: 'Path (optional)',
+      return {label: label, path: 'Path (optional)', pathLabel: 'Path',
         write: 'Also test write access, by creating and removing one object',
         hint: 'Optional. Without a ' + label.toLowerCase() + ', the test shows only that the endpoint answers and' +
           ' accepts the credentials. Name one, and the path if access is limited to one, to test reading there.'};
@@ -1696,7 +1697,9 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     var linkTestTargets = {
       s3: storeTestTarget('Bucket'), gcs: storeTestTarget('Bucket'),
       azureblob: storeTestTarget('Container'), azuredatalake: storeTestTarget('Container'),
-      couchbase: {label: 'Bucket', path: 'scope.collection (optional)',
+      couchbase: {label: 'Bucket', path: 'scope.collection (optional)', pathLabel: 'Collection',
+        // the remote cluster is asked what the link's user can see, to choose from
+        lists: true, none: 'None: test the remote cluster alone', nonePath: 'The whole bucket',
         write: 'Also test write access. The remote cluster is only asked: nothing is written',
         hint: 'Optional. Without a bucket, the test shows only that the remote cluster answers and accepts the' +
           ' credentials. Name one, and a collection in it, to test that the link may stream it.'},
@@ -1706,14 +1709,20 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
           ' credentials of the link. For an Iceberg catalog, name its URI followed by /v1/config.'}
     };
     var linkTestCheckLabels = {connect: 'Connect', authenticate: 'Authenticate', token: 'Token',
-      schemaRegistry: 'Schema registry', read: 'Read', write: 'Write', timeout: 'Time limit'};
+      schemaRegistry: 'Schema registry', read: 'Read', write: 'Write', list: 'List', timeout: 'Time limit'};
 
     // counts the tests started and retired, so that an answer to a retired one can be told apart
     var linkTestGeneration = 0;
+    // what the test that is running or shown was aimed at
+    var linkTestAim = null;
 
     function resetLinkTest() {
       linkTestGeneration++;
-      linkDialogScope.linkTest = {target: '', path: '', write: false, running: false, result: null, error: null};
+      linkTestAim = null;
+      // targets and paths are what the server listed to choose from; without them the names are typed
+      // null rather than '': a picker shows its own "none" choice only for a model that is null
+      linkDialogScope.linkTest = {target: null, path: null, write: false, running: false, result: null, error: null,
+        targets: null, paths: null};
     }
     resetLinkTest();
 
@@ -1730,27 +1739,58 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       return linkTestCheckLabels[name] || name;
     };
 
+    function currentLinkTestAim() {
+      var test = linkDialogScope.linkTest;
+      return JSON.stringify([test.target || '', test.path || '', !!test.write]);
+    }
+
     // a result describes the form as it was when tested, so any edit retires it, and the test behind it
     function retireLinkTest() {
       linkTestGeneration++;
+      linkTestAim = null;
       linkDialogScope.linkTest.running = false;
       linkDialogScope.linkTest.result = null;
       linkDialogScope.linkTest.error = null;
     }
 
     linkDialogScope.$watch('options', retireLinkTest, true);
-    linkDialogScope.$watchGroup(['linkTest.target', 'linkTest.path', 'linkTest.write'], retireLinkTest);
+    linkDialogScope.$watchGroup(['linkTest.target', 'linkTest.path', 'linkTest.write'], function() {
+      // a test started in the same turn as the change that aimed it is not one to retire
+      if (linkTestAim !== currentLinkTestAim()) {
+        retireLinkTest();
+      }
+    });
 
-    linkDialogScope.testLink = function() {
+    // the collections to choose from are those of the bucket chosen
+    linkDialogScope.$watch('linkTest.target', function(bucket, was) {
+      var test = linkDialogScope.linkTest;
+      if (bucket === was || !test.targets) {
+        return;
+      }
+      test.path = null;
+      test.paths = null;
+      if (bucket) {
+        cwQueryService.testLink(linkDialogScope.options, {target: bucket, list: true})
+            .then(function success(resp) {
+              if (linkDialogScope.linkTest === test && test.target === bucket) {
+                // without a list, as for a user who may not see the collections, the name can still be typed
+                test.paths = resp.data.targets || null;
+              }
+            }, function error() {});
+      }
+    });
+
+    function runLinkTest(aim, listed) {
       retireLinkTest();
       var generation = linkTestGeneration;
       var test = linkDialogScope.linkTest;
+      linkTestAim = currentLinkTestAim();
       test.running = true;
-      // a path or a write test left over from another type of link means nothing to this one
-      var target = linkDialogScope.linkTestTarget();
-      var aim = target && {target: test.target, path: target.path && test.path, write: target.write && test.write};
       cwQueryService.testLink(linkDialogScope.options, aim)
           .then(function success(resp) {
+            if (listed) {
+              test.targets = resp.data.targets || null;
+            }
             if (generation == linkTestGeneration) {
               test.running = false;
               test.result = resp.data;
@@ -1761,6 +1801,27 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
               test.error = errorRespToString(resp, "Could not test the link: ");
             }
           });
+    }
+
+    linkDialogScope.testLink = function() {
+      var test = linkDialogScope.linkTest;
+      // a path or a write test left over from another type of link means nothing to this one
+      var target = linkDialogScope.linkTestTarget();
+      runLinkTest(target && {target: test.target, path: target.path && test.path, write: target.write && test.write});
+    };
+
+    // The test has a dialog of its own: it asks the remote end what there is to aim at, which is not something
+    // to do behind a form that is still being filled in.
+    linkDialogScope.openLinkTest = function() {
+      resetLinkTest();
+      var target = linkDialogScope.linkTestTarget();
+      if (target && target.lists) {
+        // listing has to connect and authenticate first, so it is also the test of the link alone
+        runLinkTest({list: true}, true);
+      } else {
+        linkDialogScope.testLink();
+      }
+      $uibModal.open({template: cwCbasLinkTestDialogTemplate, scope: linkDialogScope});
     };
 
     linkDialogScope.s3EndpointIsHttp = false;

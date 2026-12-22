@@ -1,0 +1,95 @@
+<!--
+Copyright 2026-Present Couchbase, Inc.
+
+Use of this software is governed by the Business Source License included in
+the file licenses/BSL-Couchbase.txt.  As of the Change Date specified in that
+file, in accordance with the Business Source License, use of this software will
+be governed by the Apache License, Version 2.0, included in the file
+licenses/APL2.txt.
+-->
+
+<div class="dialog-med" style="width: 542px">
+  <div class="panel-header">
+    <h2 class="ellipsis margin-right-1">Test Connection: {{options.link_name}}</h2>
+  </div>
+  <form class="forms" name="linkTestForm">
+    <div class="panel-content">
+      <div class="formrow" ng-if="linkTestTargetLabel()">
+        <label class="inline">{{linkTestTargetLabel()}}</label>
+        <span class="fa-stack icon-info"
+           uib-tooltip="{{linkTestTarget().hint}}"
+           tooltip-placement="auto right">
+          <span class="icon fa-circle-thin fa-stack-2x"></span>
+          <span class="icon fa-info fa-stack-1x"></span>
+        </span>
+        <!-- what the link's own user can see there, where the server could list it -->
+        <select
+           id="link_test_target_list"
+           ng-if="linkTest.targets"
+           ng-model="linkTest.target"
+           ng-options="name for name in linkTest.targets">
+          <option value="">{{linkTestTarget().none}}</option>
+        </select>
+        <input
+           id="link_test_target"
+           ng-if="!linkTest.targets"
+           ng-model="linkTest.target"
+           type="text"
+           autocorrect="off"
+           spellcheck="false"
+           autocapitalize="off"
+           placeholder="{{linkTestTargetLabel()}} to test (optional)">
+      </div>
+
+      <div class="formrow" ng-if="linkTestTarget().path">
+        <label>{{linkTestTarget().pathLabel}}</label>
+        <select
+           id="link_test_path_list"
+           ng-if="linkTest.paths"
+           ng-model="linkTest.path"
+           ng-disabled="!linkTest.target"
+           ng-options="name for name in linkTest.paths">
+          <option value="">{{linkTestTarget().nonePath}}</option>
+        </select>
+        <input
+           id="link_test_path"
+           ng-if="!linkTest.paths"
+           ng-model="linkTest.path"
+           ng-disabled="!linkTest.target"
+           type="text"
+           autocorrect="off"
+           spellcheck="false"
+           autocapitalize="off"
+           placeholder="{{linkTestTarget().path}}">
+      </div>
+
+      <div class="formrow" ng-if="linkTestTarget().write">
+        <input type="checkbox" id="link_test_write" ng-model="linkTest.write" ng-disabled="!linkTest.target">
+        <label for="link_test_write">{{linkTestTarget().write}}</label>
+      </div>
+
+      <div id="link_test_result" class="formrow" ng-if="linkTest.running || linkTest.result || linkTest.error">
+        <div ng-if="linkTest.running">Testing the connection...</div>
+        <div ng-if="linkTest.error" class="error error-form" style="word-break: break-word">{{linkTest.error}}</div>
+        <div ng-if="linkTest.result">
+          <div ng-switch="linkTest.result.status">
+            <strong ng-switch-when="success">Connection test passed</strong>
+            <strong ng-switch-when="failure" class="error">Connection test failed</strong>
+            <strong ng-switch-default class="orange-3">Connection test was inconclusive</strong>
+          </div>
+          <div ng-repeat="check in linkTest.result.checks" class="text-small" style="word-break: break-word"
+               ng-class="{error: check.status == 'failed', 'orange-3': check.status == 'inconclusive'}">
+            <span class="icon" ng-class="{'fa-check': check.status == 'ok', 'fa-times': check.status == 'failed',
+                'fa-warning': check.status == 'inconclusive', 'fa-minus': check.status == 'skipped'}"></span>
+            {{linkTestCheckLabel(check.name)}}: {{check.msg}}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel-footer">
+      <a ng-click="$dismiss('close')">Close</a>
+      <button id="link_test_run" type="submit" ng-disabled="linkTest.running" ng-click="testLink()">Test</button>
+    </div>
+  </form>
+</div>

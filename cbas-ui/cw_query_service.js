@@ -3535,7 +3535,12 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   function testLink(linkDialogScope, test) {
     var data = convertDialogScopeToAPIdata(linkDialogScope);
     data.validateOnly = true;
-    if (test && test.target) {
+    if (test && test.list) {
+      // asks what the link's credentials can see: the targets, or the paths under the one named
+      data.testList = true;
+      if (test.target)
+        data.testTarget = test.target;
+    } else if (test && test.target) {
       data.testTarget = test.target;
       if (test.path)
         data.testPath = test.path;
