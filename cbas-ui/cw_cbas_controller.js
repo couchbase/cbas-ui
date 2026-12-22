@@ -1686,9 +1686,27 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     };
 
     // Only the object stores have something below the link to reach: the others are tested as a whole.
-    var linkTestTargetLabels = {s3: 'Bucket', gcs: 'Bucket', azureblob: 'Container', azuredatalake: 'Container'};
-    var linkTestCheckLabels = {connect: 'Connect', authenticate: 'Authenticate', schemaRegistry: 'Schema registry',
-      read: 'Read', write: 'Write', timeout: 'Time limit'};
+    function storeTestTarget(label) {
+      return {label: label, path: 'Path (optional)',
+        write: 'Also test write access, by creating and removing one object',
+        hint: 'Optional. Without a ' + label.toLowerCase() + ', the test shows only that the endpoint answers and' +
+          ' accepts the credentials. Name one, and the path if access is limited to one, to test reading there.'};
+    }
+    // What a test of each type of link can be aimed at. A type that is not here is tested as a whole.
+    var linkTestTargets = {
+      s3: storeTestTarget('Bucket'), gcs: storeTestTarget('Bucket'),
+      azureblob: storeTestTarget('Container'), azuredatalake: storeTestTarget('Container'),
+      couchbase: {label: 'Bucket', path: 'scope.collection (optional)',
+        write: 'Also test write access. The remote cluster is only asked: nothing is written',
+        hint: 'Optional. Without a bucket, the test shows only that the remote cluster answers and accepts the' +
+          ' credentials. Name one, and a collection in it, to test that the link may stream it.'},
+      // a request that proved write access would have to change something
+      http: {label: 'URL', path: null, write: null,
+        hint: 'Optional. The endpoint is tested unless another URL is named, which is sent a GET with the' +
+          ' credentials of the link. For an Iceberg catalog, name its URI followed by /v1/config.'}
+    };
+    var linkTestCheckLabels = {connect: 'Connect', authenticate: 'Authenticate', token: 'Token',
+      schemaRegistry: 'Schema registry', read: 'Read', write: 'Write', timeout: 'Time limit'};
 
     // counts the tests started and retired, so that an answer to a retired one can be told apart
     var linkTestGeneration = 0;
@@ -1699,8 +1717,13 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     }
     resetLinkTest();
 
+    linkDialogScope.linkTestTarget = function() {
+      return linkTestTargets[linkDialogScope.options && linkDialogScope.options.link_type];
+    };
+
     linkDialogScope.linkTestTargetLabel = function() {
-      return linkTestTargetLabels[linkDialogScope.options && linkDialogScope.options.link_type];
+      var target = linkDialogScope.linkTestTarget();
+      return target && target.label;
     };
 
     linkDialogScope.linkTestCheckLabel = function(name) {
@@ -1723,7 +1746,10 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       var generation = linkTestGeneration;
       var test = linkDialogScope.linkTest;
       test.running = true;
-      cwQueryService.testLink(linkDialogScope.options, linkDialogScope.linkTestTargetLabel() ? test : null)
+      // a path or a write test left over from another type of link means nothing to this one
+      var target = linkDialogScope.linkTestTarget();
+      var aim = target && {target: test.target, path: target.path && test.path, write: target.write && test.write};
+      cwQueryService.testLink(linkDialogScope.options, aim)
           .then(function success(resp) {
             if (generation == linkTestGeneration) {
               test.running = false;

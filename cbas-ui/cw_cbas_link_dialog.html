@@ -1075,7 +1075,7 @@ licenses/APL2.txt.
       <div class="formrow" ng-if="linkTestTargetLabel()">
         <label class="inline">Test Connection</label>
         <span class="fa-stack icon-info"
-           uib-tooltip="Optional. Without a {{linkTestTargetLabel() | lowercase}}, the test shows only that the endpoint answers and accepts the credentials. Name one, and the path if access is limited to one, to test reading there."
+           uib-tooltip="{{linkTestTarget().hint}}"
            tooltip-placement="auto right">
           <span class="icon fa-circle-thin fa-stack-2x"></span>
           <span class="icon fa-info fa-stack-1x"></span>
@@ -1092,16 +1092,17 @@ licenses/APL2.txt.
              placeholder="{{linkTestTargetLabel()}} to test (optional)">
           <input
              id="link_test_path"
+             ng-if="linkTestTarget().path"
              ng-model="linkTest.path"
              ng-disabled="!linkTest.target"
              type="text"
              autocorrect="off"
              spellcheck="false"
              autocapitalize="off"
-             placeholder="Path (optional)">
+             placeholder="{{linkTestTarget().path}}">
         </div>
-        <input type="checkbox" id="link_test_write" ng-model="linkTest.write" ng-disabled="!linkTest.target">
-        <label for="link_test_write" class="margin-top-half">Also test write access, by creating and removing one object</label>
+        <input type="checkbox" id="link_test_write" ng-if="linkTestTarget().write" ng-model="linkTest.write" ng-disabled="!linkTest.target">
+        <label for="link_test_write" class="margin-top-half" ng-if="linkTestTarget().write">{{linkTestTarget().write}}</label>
       </div>
 
       <div id="link_test_result" class="formrow" ng-if="linkTest.running || linkTest.result || linkTest.error">
