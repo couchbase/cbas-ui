@@ -105,7 +105,7 @@ function cwCbasMonitorController ($scope, $timeout, $uibModal, cwQueryService, v
     qmc.cancelledQueries[requestId] = true;
     // do the cancel
     cwQueryService.cancelQueryById(requestId)
-      .then(function success() {/*delete qmc.cancelledQueries[requestId];*/},function error() {/*delete qmc.cancelledQueries[requestId];*/});
+      .then(function success() {/*delete qmc.cancelledQueries[requestId];*/},function error() {delete qmc.cancelledQueries[requestId];}); // e.g. 404: not the caller's query
   }
 
   //
