@@ -360,7 +360,7 @@ licenses/APL2.txt.
           <span class="ellipsis margin-right-half" title="{{row.name}} (link {{row.link}})">{{row.name}}</span>
           <span class="nowrap grayblack-3">{{row.freshness}}</span>
         </div>
-        <div ng-show="!qc.qqs.furthestBehind.length && qc.qqs.freshnessKnown" class="grayblack-3">no collection is behind</div>
+        <div ng-show="!qc.qqs.furthestBehind.length && qc.qqs.freshnessKnown" class="grayblack-3">{{qc.qqs.someNotIngesting ? 'no ingesting collection is behind' : 'no collection is behind'}}</div>
         <div ng-show="!qc.qqs.furthestBehind.length && !qc.qqs.freshnessKnown" class="grayblack-3">freshness not reported yet</div>
       </div>
     </div>
@@ -418,9 +418,10 @@ licenses/APL2.txt.
                     </span>
                     <span
                             ng-if="link.IsActive === true"
-                            class="icon fa-link cursor-pointer grayblue-1"
+                            class="icon fa-link cursor-pointer"
+                            ng-class="qc.getLinkBucketsDown(link) ? 'orange-1' : 'grayblue-1'"
                             ng-click="qc.disconnectLink(link)"
-                            uib-tooltip-html="'<b class=\'green-1\'>link connected</b> | click icon to disconnect'"
+                            uib-tooltip-html="qc.getLinkBucketsDown(link) ? '<b class=\'orange-1\'>link connected, but not ingesting from every bucket</b> | click icon to disconnect' : '<b class=\'green-1\'>link connected</b> | click icon to disconnect'"
                             tooltip-placement="auto top"
                             tooltip-append-to-body="true"
                             tooltip-trigger="mouseenter">
@@ -434,6 +435,10 @@ licenses/APL2.txt.
                    class="text-fine nowrap margin-left-1">
                   + collection
                 </a>
+              </div>
+              <div ng-if="qc.getLinkBucketsDown(link)" ng-style="qc.ingestionStatusStyle()"
+                   class="text-smaller orange-1 margin-left-1 margin-right-half cbas-link-buckets-down">
+                   {{qc.getLinkBucketsDown(link).text}}
               </div>
               <div ng-show="qc.getLinkFreshness(link)" ng-style="qc.ingestionStatusStyle()"
                    class="text-smaller grayblack-3 margin-left-1 margin-right-half ellipsis"
@@ -703,9 +708,10 @@ licenses/APL2.txt.
                       </span>
                       <span
                          ng-if="link.IsActive === true"
-                         class="icon fa-link cursor-pointer grayblue-1"
+                         class="icon fa-link cursor-pointer"
+                         ng-class="qc.getLinkBucketsDown(link) ? 'orange-1' : 'grayblue-1'"
                          ng-click="qc.disconnectLink(link,dataverse); $event.stopPropagation()"
-                         uib-tooltip-html="'<b class=\'green-1\'>link connected</b> | click icon to disconnect'"
+                         uib-tooltip-html="qc.getLinkBucketsDown(link) ? '<b class=\'orange-1\'>link connected, but not ingesting from every bucket</b> | click icon to disconnect' : '<b class=\'green-1\'>link connected</b> | click icon to disconnect'"
                          tooltip-placement="auto top"
                          tooltip-append-to-body="true"
                          tooltip-trigger="mouseenter">
@@ -719,6 +725,10 @@ licenses/APL2.txt.
                      class="text-fine nowrap margin-left-1">
                     + collection
                   </a>
+                </div>
+                <div ng-if="qc.getLinkBucketsDown(link)" ng-style="qc.ingestionStatusStyle()"
+                     class="text-smaller orange-1 margin-left-1 margin-right-half cbas-link-buckets-down">
+                     {{qc.getLinkBucketsDown(link).text}}
                 </div>
                 <div ng-show="qc.getLinkFreshness(link,dataverse)" ng-style="qc.ingestionStatusStyle()"
                      class="text-smaller grayblack-3 margin-left-1 margin-right-half ellipsis"

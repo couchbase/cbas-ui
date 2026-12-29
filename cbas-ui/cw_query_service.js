@@ -211,9 +211,12 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.shadows = [];
   cwQueryService.linkFreshness = {};
   cwQueryService.getLinkFreshness = getLinkFreshness;
+  cwQueryService.getLinkBucketsDown = getLinkBucketsDown;
   cwQueryService.applyShadowingStats = applyShadowingStats;
   cwQueryService.furthestBehind = null;
   cwQueryService.freshnessKnown = true;
+  cwQueryService.someNotIngesting = false;
+  cwQueryService.linkBucketsDown = {};
   cwQueryService.furthestBehindChoices = [0, 5, 10, 25];
   cwQueryService.setFurthestBehind = setFurthestBehind;
   // what the workbench knows about the ingestion status request itself (MB-75896)
@@ -2579,6 +2582,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       return;
     }
     updateDatasetShadowingProgress(collectionsStats, undefined, extractLinkDefaults(statsJson));
+    updateLinkBuckets(statsJson);
     updateFurthestBehind(collectionsStats);
     lastFullStats = collectionsStats;
     lastFullStatus = Date.now();
@@ -2596,9 +2600,12 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     // release's service until a rolling upgrade completes - so an empty list would claim that no
     // collection is behind when nothing was measured. Say so only when some lag is known.
     var keys = Object.keys(collectionsStats);
-    cwQueryService.freshnessKnown = !keys.length || keys.some(function (key) {
+    // One that is not ingesting has no lag from any service, so it says nothing either way.
+    var ingesting = keys.filter(function (key) { return !collectionsStats[key].notIngesting; });
+    cwQueryService.freshnessKnown = !ingesting.length || ingesting.some(function (key) {
       return typeof collectionsStats[key].freshnessLag === "number";
     });
+    cwQueryService.someNotIngesting = ingesting.length < keys.length;
     cwQueryService.furthestBehind = keys
       .filter(function (key) { return isBehind(collectionsStats[key].freshnessLag); })
       .map(function (key) {
@@ -2631,7 +2638,45 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return ($http(statsRequest));
   }
 
+  // the states the service calls stopped or unhealthy; a bucket that is starting, or suspended while
+  // a collection is added say, is about to run again
+  var BUCKET_DOWN_STATES = ["cancelling", "stopping", "stopped", "temporarily_failed", "recovering"];
+
+  // A link is connected as a whole, but ingests from each of its buckets separately (MB-46635), so
+  // one of them can be down, dropped from the source say, while the metadata calls the link active.
+  function updateLinkBuckets(statsJson) {
+    var linkBucketsDown = {};
+    var links = (statsJson && Array.isArray(statsJson.links)) ? statsJson.links : [];
+    links.forEach(function (link) {
+      var buckets = Array.isArray(link.buckets) ? link.buckets : [];
+      var down = buckets.filter(function (bucket) {
+        return BUCKET_DOWN_STATES.indexOf(bucket.state) >= 0;
+      });
+      if (down.length) {
+        linkBucketsDown[linkFreshnessKey(link.name, link.scope)] = {
+          count: down.length,
+          text: "not ingesting from " + down.map(function (bucket) {
+            return bucket.name + " (" + bucket.state.replace(/_/g, " ") + ")";
+          }).join(", ")
+        };
+      }
+    });
+    cwQueryService.linkBucketsDown = linkBucketsDown;
+  }
+
+  /**
+   * @return the buckets a connected link is not ingesting from, or null if there are none. A link
+   *   that is disconnected ingests from none of its buckets, which its icon already says.
+   */
+  function getLinkBucketsDown(link) {
+    if (!link || link.IsActive !== true) {
+      return null;
+    }
+    return cwQueryService.linkBucketsDown[linkFreshnessKey(link.LinkName, link.DVName)] || null;
+  }
+
   function applyShadowingStats(statsJson) {
+    updateLinkBuckets(statsJson);
     updateDatasetShadowingProgress(extractShadowingStats(statsJson), undefined,
         extractLinkDefaults(statsJson));
   }
@@ -2873,7 +2918,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   function addToLinkFreshness(linkFreshness, key, freshnessLag) {
     let summary = linkFreshness[key];
     if (!summary) {
-      summary = linkFreshness[key] = {worstLag: 0, behind: 0, known: 0};
+      summary = linkFreshness[key] = {worstLag: 0, behind: 0, known: 0, notIngesting: 0};
     }
     summary.known++;
     summary.worstLag = Math.max(summary.worstLag, freshnessLag);
@@ -2881,10 +2926,30 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
       summary.behind++;
     }
     summary.worst = freshnessForHumans(summary.worstLag);
-    // the roll-up's one line, bound as a single value
-    summary.text = summary.behind > 0
-        ? "worst " + summary.worst + " | " + summary.behind + " of " + summary.known + " collections behind"
-        : "collections up to date";
+    updateLinkFreshnessText(summary);
+  }
+
+  // the roll-up's one line, bound as a single value; a collection that is not ingesting has no lag to
+  // count, but it is not up to date either
+  function updateLinkFreshnessText(summary) {
+    var parts = [];
+    if (summary.behind > 0) {
+      parts.push("worst " + summary.worst, summary.behind + " of " + summary.known + " collections behind");
+    }
+    if (summary.notIngesting > 0) {
+      parts.push(summary.notIngesting + " of " + (summary.known + summary.notIngesting) +
+          " collections not ingesting");
+    }
+    summary.text = parts.length ? parts.join(" | ") : "collections up to date";
+  }
+
+  function addNotIngesting(linkFreshness, key) {
+    let summary = linkFreshness[key];
+    // with no lag known on the link there is no roll-up to correct
+    if (summary) {
+      summary.notIngesting++;
+      updateLinkFreshnessText(summary);
+    }
   }
 
   /**
@@ -2987,6 +3052,14 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
             shadow.freshnessLag);
       }
     }
+    // only those the service says are not ingesting; one it leaves out is not known to be
+    cwQueryService.shadows.forEach(function (shadow) {
+      if (!shadow.external && shadow.statusKnown &&
+          shadow.remaining === cwQueryService.datasetDisconnectedState) {
+        addNotIngesting(linkFreshness, linkFreshnessKey(shadow.LinkName));
+        addNotIngesting(linkFreshness, linkFreshnessKey(shadow.LinkName, shadow.DataverseName));
+      }
+    });
     cwQueryService.linkFreshness = linkFreshness;
   }
 

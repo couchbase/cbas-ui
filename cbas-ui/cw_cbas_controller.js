@@ -99,6 +99,7 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
     qc.getLocalLink = getLocalLink;
     qc.getDatasetsInLink = getDatasetsInLink;
     qc.getLinkFreshness = cwQueryService.getLinkFreshness;
+    qc.getLinkBucketsDown = cwQueryService.getLinkBucketsDown;
     // the last figures stay on screen while they are out of date, but greyed out (MB-75896)
     var dimmedStyle = {opacity: 0.5}, normalStyle = {};
     // a collection's icon pulses while it takes updates, unless the figures saying so are stale or
