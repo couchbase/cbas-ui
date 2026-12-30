@@ -1619,7 +1619,7 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
           input_stream_type: "classic",
           override_change_detection_mode: false,
           change_detection_mode: "none",
-          certificates: [""],
+          certificates: "",  // PEM text, one certificate after another
         },
         azure_link: {
           account_name: "",
@@ -1865,6 +1865,16 @@ function cbasController($rootScope, $stateParams, $uibModal, $timeout, cwQuerySe
       }
       linkDialogScope.s3EndpointIsHttp = val && val.toLowerCase().startsWith('http://');
     });
+
+    // Certificates are only used to verify an https endpoint
+    linkDialogScope.s3CertificatesApply = function() {
+      return !linkDialogScope.s3EndpointIsHttp && !linkDialogScope.options.s3_link.disable_ssl_verify;
+    };
+
+    // No pattern while they do not apply, so text left in the disabled field cannot block Save
+    linkDialogScope.s3CertificatesPattern = function() {
+      return linkDialogScope.s3CertificatesApply() ? cwQueryService.PEM_CERTIFICATE : undefined;
+    };
 
     linkDialogScope.azureEndpointIsHttp = false;
     linkDialogScope.$watch('options.azure_link.endpoint', function(val) {
@@ -2978,18 +2988,6 @@ function createNewCollection(database, dataverse) {
           linkDialogScope.options.couchbase_link.certificates = [""];
         } else {
           linkDialogScope.options.couchbase_link.certificates.splice(index, 1);
-        }
-      };
-
-      linkDialogScope.addS3Certificate = function() {
-        linkDialogScope.options.s3_link.certificates.push("");
-      };
-
-      linkDialogScope.removeS3Certificate = function(index) {
-        if (linkDialogScope.options.s3_link.certificates.length == 1) {
-          linkDialogScope.options.s3_link.certificates = [""];
-        } else {
-          linkDialogScope.options.s3_link.certificates.splice(index, 1);
         }
       };
 

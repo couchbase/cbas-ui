@@ -20,6 +20,9 @@ import mnPools from "components/mn_pools";
 import cwConstantsService from "../cbas/cw_constants_service.js";
 import validateCbasService from "./validate_cbas_service.js";
 
+// One PEM-encoded certificate
+const PEM_CERTIFICATE = /-----BEGIN [^\n]*CERTIFICATE-----[\s\S]*?-----END [^\n]*CERTIFICATE-----/;
+
 export default 'cwQueryService';
 
 angular
@@ -182,6 +185,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
   cwQueryService.getAwsSupportedRegions = getAwsSupportedRegions;
   cwQueryService.getCachedLinkInfo = getCachedLinkInfo;
   cwQueryService.convertAPIdataToDialogScope = convertAPIdataToDialogScope;
+  cwQueryService.PEM_CERTIFICATE = PEM_CERTIFICATE;
 
   //
   // keep track of the bucket and field names we have seen, for use in autocompletion
@@ -3762,6 +3766,11 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
     return params;
   }
 
+  // The certificates in a run of PEM text, one per element. Anything between them is dropped.
+  function splitCertificates(text) {
+    return (text || "").match(new RegExp(PEM_CERTIFICATE, "g")) || [];
+  }
+
   function convertDialogScopeToAPIdata(scope) {
     var formData = {
       type: scope.link_type
@@ -3860,17 +3869,13 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
           formData.serviceEndpoint = scope.s3_link.endpoint;
       }
 
-      // Include certificates if any non-empty ones are provided; send empty if endpoint is blank, http://, or SSL verify disabled
+      // The server takes an array with one certificate per element; it is empty where they do not apply:
+      // endpoint is blank, http://, or SSL verification is disabled
       var endpointIsHttp = scope.s3_link.endpoint && scope.s3_link.endpoint.toLowerCase().startsWith('http://');
       if (!scope.s3_link.endpoint || endpointIsHttp || scope.s3_link.disable_ssl_verify) {
         formData.certificates = JSON.stringify([]);
       } else {
-        var nonEmptyCerts = scope.s3_link.certificates.filter(function(cert) {
-          return cert && cert.trim() !== "";
-        });
-        if (nonEmptyCerts.length > 0) {
-          formData.certificates = JSON.stringify(nonEmptyCerts);
-        }
+        formData.certificates = JSON.stringify(splitCertificates(scope.s3_link.certificates));
       }
 
       if (scope.s3_link.auth_type === "accesskeys") {
@@ -4095,8 +4100,7 @@ function cwQueryServiceFactory($rootScope, $q, $uibModal, $timeout, $http, valid
           ? apiData.changeDetectionMode : "none";
       scope.s3_link.disable_ssl_verify = !!apiData.disableSslVerify;
       scope.s3_link.endpoint = apiData.serviceEndpoint;
-      scope.s3_link.certificates = (apiData.certificates && apiData.certificates.length > 0)
-          ? apiData.certificates.slice() : [""];
+      scope.s3_link.certificates = (apiData.certificates || []).join("\n");
       scope.s3_link.access_key_id = apiData.accessKeyId;
       scope.s3_link.secret_access_key = "";
       scope.s3_link.session_token = "";

@@ -307,8 +307,9 @@ licenses/APL2.txt.
           </div>
         </div>
 
-        <div class="formrow" ng-if="options.s3_link.endpoint && !options.s3_link.disable_ssl_verify && !s3EndpointIsHttp">
-          <label class="inline">Endpoint Certificate(s)</label>
+        <div class="formrow" ng-if="options.s3_link.endpoint"
+             ng-class="{'cbui-label-inactive': !s3CertificatesApply()}">
+          <label class="inline" for="s3_certificates">Endpoint Certificate(s)</label>
           <span
              class="fa-stack icon-info"
              uib-tooltip="Optional. One or more PEM-encoded certificates to trust when connecting to the storage endpoint. Multiple certificates can be provided to support rotation. Useful for self-signed or internal CA certificates."
@@ -316,21 +317,20 @@ licenses/APL2.txt.
             <span class="icon fa-circle-thin fa-stack-2x"></span>
             <span class="icon fa-info fa-stack-1x"></span>
           </span>
-          <div class="row" ng-repeat="certificate in options.s3_link.certificates track by $index">
-            <textarea
-               rows="3"
-               class="monospaced certificate-props ng-binding"
-               style="word-break: break-word;max-width: 480px"
-               autocorrect="off"
-               autocompleterg="off"
-               spellcheck="false"
-               ng-model="options.s3_link.certificates[$index]"
-               placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----">
-            </textarea>
-            <div style="width: 30px">
-              <button type="button" ng-if="options.s3_link.certificates.length > 1" class="outline btn-small" title="Remove this certificate." ng-click="removeS3Certificate($index)">-</button>
-              <button type="button" class="outline btn-small margin-left-0" title="Add a new certificate." ng-click="addS3Certificate()">+</button>
-            </div>
+          <textarea
+             id="s3_certificates"
+             name="s3_certificates"
+             rows="6"
+             class="monospaced certificate-props"
+             autocorrect="off"
+             spellcheck="false"
+             autocapitalize="off"
+             ng-model="options.s3_link.certificates"
+             ng-disabled="!s3CertificatesApply()"
+             ng-pattern="s3CertificatesPattern()"
+             placeholder="-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----&#10;-----BEGIN CERTIFICATE-----&#10;...&#10;-----END CERTIFICATE-----"></textarea>
+          <div class="error error-form" ng-show="linkForm.s3_certificates.$error.pattern">
+            Enter one or more PEM-encoded certificates, including their BEGIN and END lines.
           </div>
         </div>
 
@@ -626,12 +626,25 @@ licenses/APL2.txt.
           </div>
         </div>
 
-        <div class="formrow" ng-if="!s3EndpointIsHttp">
+        <div class="formrow">
           <input
             id="s3_disable_ssl_verify"
             ng-model="options.s3_link.disable_ssl_verify"
+            ng-disabled="s3EndpointIsHttp"
             type="checkbox">
-          <label for="s3_disable_ssl_verify" style="margin-right:0">Disable SSL Verify</label>
+          <label for="s3_disable_ssl_verify" style="margin-right:0"
+                 ng-class="{'cbui-label-inactive': s3EndpointIsHttp}">Disable SSL Verification</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="Disables certificate verification for SSL/TLS connections. Useful for testing or self-signed certificates, but not recommended for production."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <div id="s3_ssl_warning" class="error error-form"
+               ng-if="options.s3_link.disable_ssl_verify && !s3EndpointIsHttp">
+            Warning: Disabling SSL verification in a production environment is highly insecure and exposes the system to serious risks, including Man-in-the-Middle (MITM) attacks.
+          </div>
         </div>
         </div>
       </div>
@@ -745,12 +758,25 @@ licenses/APL2.txt.
           </div>
         </div>
 
-        <div class="formrow" ng-if="!azureEndpointIsHttp">
+        <div class="formrow">
           <input
             id="azure_disable_ssl_verify"
             ng-model="options.azure_link.disable_ssl_verify"
+            ng-disabled="azureEndpointIsHttp"
             type="checkbox">
-          <label for="azure_disable_ssl_verify" style="margin-right:0">Disable SSL Verify</label>
+          <label for="azure_disable_ssl_verify" style="margin-right:0"
+                 ng-class="{'cbui-label-inactive': azureEndpointIsHttp}">Disable SSL Verification</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="Disables certificate verification for SSL/TLS connections. Useful for testing or self-signed certificates, but not recommended for production."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <div id="azure_ssl_warning" class="error error-form"
+               ng-if="options.azure_link.disable_ssl_verify && !azureEndpointIsHttp">
+            Warning: Disabling SSL verification in a production environment is highly insecure and exposes the system to serious risks, including Man-in-the-Middle (MITM) attacks.
+          </div>
         </div>
       </div>
 
@@ -785,12 +811,25 @@ licenses/APL2.txt.
               autocapitalize="off">
         </div>
 
-        <div class="formrow" ng-if="!gcsEndpointIsHttp">
+        <div class="formrow">
           <input
             id="gcs_disable_ssl_verify"
             ng-model="options.gcs_link.disable_ssl_verify"
+            ng-disabled="gcsEndpointIsHttp"
             type="checkbox">
-          <label for="gcs_disable_ssl_verify" style="margin-right:0">Disable SSL Verify</label>
+          <label for="gcs_disable_ssl_verify" style="margin-right:0"
+                 ng-class="{'cbui-label-inactive': gcsEndpointIsHttp}">Disable SSL Verification</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="Disables certificate verification for SSL/TLS connections. Useful for testing or self-signed certificates, but not recommended for production."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
+          <div id="gcs_ssl_warning" class="error error-form"
+               ng-if="options.gcs_link.disable_ssl_verify && !gcsEndpointIsHttp">
+            Warning: Disabling SSL verification in a production environment is highly insecure and exposes the system to serious risks, including Man-in-the-Middle (MITM) attacks.
+          </div>
         </div>
       </div>
 
