@@ -970,7 +970,14 @@ licenses/APL2.txt.
       <!-- Options for HTTP Links -->
       <div ng-if="options.link_type == 'http'">
         <div class="formrow">
-          <label>Endpoint</label>
+          <label class="inline">Endpoint</label>
+          <span
+             class="fa-stack icon-info"
+             uib-tooltip="The base http or https URL of this link's external functions, with the port if it is not the default, such as https://api.example.com:8443/v1; each function appends its own path. It must use https if the link has credentials, headers or a certificate. Allowed URLs must allow it, and any OAuth2 Token URI, including the scheme, port and path. Checked when a function is created or called, not when the link is saved."
+             tooltip-placement="auto right">
+            <span class="icon fa-circle-thin fa-stack-2x"></span>
+            <span class="icon fa-info fa-stack-1x"></span>
+          </span>
           <input
             id="http_endpoint"
             ng-model="options.http_link.endpoint"

@@ -19,7 +19,7 @@ export default cwSettingsController;
 
 const CONFIG_URL = "/_p/cbas/api/v1/config/service";
 const ENABLED = "externalFunctionHttpEnabled";
-const ALLOWED_HOSTS = "externalFunctionAllowedHosts";
+const ALLOWED_URLS = "externalFunctionAllowedUrls";
 
 // The options shown, by their REST names, in the order shown. The proxy options
 // are not among them: they are set through the config API.
@@ -27,17 +27,25 @@ const SETTINGS = [
   {name: ENABLED, type: "checkbox", label: "Enable external HTTP functions",
    help: "On by default. While off, no external HTTP function can be created, and a query that calls one " +
          "fails; queries already running are not stopped."},
-  {name: ALLOWED_HOSTS, type: "hosts", label: "Allowed Hosts",
-   help: "One per line: a host name or address, or *.domain for any host under it. " +
-         "With none listed, no external HTTP function can send a request."},
+  {name: ALLOWED_URLS, type: "hosts", label: "Allowed URLs",
+   help: "One per line: a host name or IP address, or *.domain for any host under that domain but not the " +
+         "domain itself. Put http:// or https:// before it, a port after it, or a path after that, to allow " +
+         "only that, such as https://api.example.com:8443/v1; otherwise any is allowed. A path allows the URLs " +
+         "under it, by whole segments: /v1 allows /v1/users but not /v10. An IPv6 address needs brackets if a " +
+         "port follows, such as [fd00::1]:8443. A URL with no port uses 443 for https and 80 for http. " +
+         "With none listed, no external HTTP function can be created or called."},
   {name: "externalFunctionAllowPrivate", type: "checkbox", label: "Allow private and link-local addresses",
    help: "Lets external HTTP functions call private and link-local addresses, such as 10.0.0.0/8 or the cloud " +
-         "metadata service at 169.254.169.254, which can hand out the host's credentials. Leave it off unless " +
-         "an endpoint is on a private network."},
+         "metadata service at 169.254.169.254, which can hand out the host's credentials. It is judged on the " +
+         "addresses an endpoint's host resolves to, so while this is off a host name that resolves to one is " +
+         "refused, even if Allowed URLs lists it. Through a proxy, the proxy resolves names, so only a host " +
+         "written as an address is judged. Leave it off unless an endpoint is on a private network."},
   {name: "externalFunctionAllowLoopback", type: "checkbox", label: "Allow loopback addresses",
    help: "Lets external HTTP functions call a loopback address, such as 127.0.0.1 or ::1, which reaches every " +
          "service listening on the node the call runs on, Couchbase Server's own included, some of which " +
-         "listen nowhere else. Leave it off unless an endpoint runs on the analytics nodes themselves."},
+         "listen nowhere else. It is judged on the addresses an endpoint's host resolves to, so a name such as " +
+         "localhost counts too. Through a proxy, a host written as a loopback address is always refused, as " +
+         "the proxy would reach its own. Leave it off unless an endpoint runs on the analytics nodes themselves."},
   {name: "externalFunctionHttpTimeout", type: "number", label: "Default Timeout (seconds)",
    help: "How long a call waits for its endpoint when its function sets no timeout of its own; " +
          "a value above the Maximum Timeout gets that instead."},
@@ -93,7 +101,7 @@ function cwSettingsController($http) {
         // size typed back unchanged would otherwise count as a change
         loaded[setting.name] = setting.type === "size" && value != null ? String(value) : value;
       });
-      loaded[ALLOWED_HOSTS] = (loaded[ALLOWED_HOSTS] || []).filter(Boolean).join("\n");
+      loaded[ALLOWED_URLS] = (loaded[ALLOWED_URLS] || []).filter(Boolean).join("\n");
       functionsCtl.values = Object.assign({}, loaded);
     }, fail);
   }
@@ -107,9 +115,9 @@ function cwSettingsController($http) {
         body[setting.name] = functionsCtl.values[setting.name];
       }
     });
-    if (ALLOWED_HOSTS in body) {
+    if (ALLOWED_URLS in body) {
       // a list on the server, and a save replaces it whole
-      body[ALLOWED_HOSTS] = String(body[ALLOWED_HOSTS]).split(/[\s,]+/).filter(Boolean);
+      body[ALLOWED_URLS] = String(body[ALLOWED_URLS]).split(/[\s,]+/).filter(Boolean);
     }
     return body;
   }
